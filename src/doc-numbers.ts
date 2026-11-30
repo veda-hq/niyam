@@ -480,7 +480,8 @@ export function reserveDocNumber(sys: Sys, root: string, settings: DocSettings, 
   const note = (out: string) => {
     for (const match of out.matchAll(pattern)) used.add(wholeNumber(match[1] as string));
   };
-  note(gitMust(sys, root, ['log', '--all', '--format=', '--name-only', '--', dir]));
+  // Names alone: rename detection would read blobs, which a blob-less clone fetches from its remote, or fails (#723).
+  note(gitMust(sys, root, ['log', '--all', '--no-renames', '--format=', '--name-only', '--', dir]));
   note(gitMust(sys, root, ['for-each-ref', prefix]));
   for (const line of gitMust(sys, root, ['worktree', 'list', '--porcelain']).split('\n')) {
     if (!line.startsWith('worktree ')) continue;
