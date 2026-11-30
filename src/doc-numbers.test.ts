@@ -451,6 +451,22 @@ describe('reserveDocNumber', () => {
     assert.throws(() => reserveDocNumber(sys, join(dir, 'none'), SETTINGS, ADR, { dryRun: true }), /git log --all/);
   });
 
+  it('reads history from trees alone, so a blob-less clone whose remote has gone still answers (#723)', () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `line ${String(i)}`);
+    const { dir, git } = repo({ 'docs/rfcs/0005-old.md': `${lines.join('\n')}\n` });
+    // An inexact rename: detecting it would read both blobs.
+    git('mv', 'docs/rfcs/0005-old.md', 'docs/rfcs/0009-new.md');
+    writeFileSync(join(dir, 'docs/rfcs/0009-new.md'), `${[...lines.slice(0, 19), 'changed'].join('\n')}\n`);
+    git('add', '-A');
+    git('commit', '-q', '-m', 'renumber');
+    git('config', 'uploadpack.allowFilter', 'true');
+    const clone = join(SCRATCH, `${dir.split('/').at(-1) as string}-blobless`);
+    execFileSync('git', ['clone', '-q', '--filter=blob:none', `file://${dir}`, clone], { env: hermeticGitEnv(), timeout: 30_000, killSignal: 'SIGKILL' });
+    // The old file's blob was never fetched, and now cannot be.
+    execFileSync('git', ['remote', 'set-url', 'origin', `file://${join(SCRATCH, 'gone')}`], { cwd: clone, env: hermeticGitEnv(), timeout: 30_000, killSignal: 'SIGKILL' });
+    assert.equal(reserveDocNumber({ ...realSys(), cwd: clone }, clone, SETTINGS, RFC, { dryRun: true }), '0010');
+  });
+
   it('passes a number a competitor took meanwhile, silently', () => {
     const { dir, sys } = repo();
     const real = realSys();
@@ -562,7 +578,7 @@ describe('allocate', () => {
     assert.equal(git('for-each-ref', '--format=%(refname)', 'refs/example/'), 'refs/example/rfc-reservations/0013\n');
     const broken: Sys = { ...sys, exec: (command, args, options) => (args[0] === 'log' ? { code: 128, stdout: '', stderr: 'fatal: bad\n' } : sys.exec(command, args, options)) };
     const failed = allocate(broken, dir, SETTINGS, RFC, { gh: quietGh });
-    assert.deepEqual(failed, { ok: false, error: 'could not reserve a RFC number: git log --all --format= --name-only -- docs/rfcs: fatal: bad' });
+    assert.deepEqual(failed, { ok: false, error: 'could not reserve a RFC number: git log --all --no-renames --format= --name-only -- docs/rfcs: fatal: bad' });
     const thrown: Sys = { ...sys, exec: (command, args, options) => {
       if (args[0] === 'log') throw 'odd';
       return sys.exec(command, args, options);
@@ -584,8 +600,8 @@ describe('allocate', () => {
       const got = allocate(failing(result), dir, SETTINGS, ADR, { gh: quietGh });
       return got.ok ? '' : got.error;
     };
-    assert.equal(error({ code: 3, stdout: '', stderr: '' }), 'could not reserve a ADR number: git log --all --format= --name-only -- docs/adr: exit 3');
-    assert.equal(error({ code: 128, stdout: '', stderr: '  fatal: bad  \n' }), 'could not reserve a ADR number: git log --all --format= --name-only -- docs/adr: fatal: bad');
+    assert.equal(error({ code: 3, stdout: '', stderr: '' }), 'could not reserve a ADR number: git log --all --no-renames --format= --name-only -- docs/adr: exit 3');
+    assert.equal(error({ code: 128, stdout: '', stderr: '  fatal: bad  \n' }), 'could not reserve a ADR number: git log --all --no-renames --format= --name-only -- docs/adr: fatal: bad');
     assert.equal(error('odd  '), 'could not reserve a ADR number: odd');
   });
 
