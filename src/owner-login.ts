@@ -105,7 +105,8 @@ export async function signInOnce(sys: Sys, scopes: readonly string[], show: (lin
     if (missing.length === 0) return signed;
     show(`GitHub left out ${missing.join(', ')}; approve once more to add them`);
     // gh keeps the token's scopes and adds these; -h lets it run with its output not a terminal.
-    const again = await sys.converse('gh', ['auth', 'refresh', '-h', GITHUB_HOST, '-s', missing.join(',')], { env }, lines);
+    // --insecure-storage keeps the token in this folder: without it gh writes it to the owner's keychain (#751).
+    const again = await sys.converse('gh', ['auth', 'refresh', '-h', GITHUB_HOST, '-s', missing.join(','), '--insecure-storage'], { env }, lines);
     return again === 0 ? await signedIn(sys, env) : signed;
   } finally {
     sys.remove(dir);
