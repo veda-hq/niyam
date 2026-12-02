@@ -2793,3 +2793,22 @@
     reads Decision issues, not Work items, plain and whole-line by the
     2026-11-06 record, and the same reader feeds `Check:`, which runs a
     command; it stays as it is. No other niyam code reads a `Kind:` line.
+- **2026-12-02 — Record: onboard asks again for scopes GitHub left out of
+  the owner's sign-in (State #744 of P-35).** `niyam onboard` in a client
+  stopped twice at "board": "the GitHub sign-in did not grant project,
+  admin:org". gh's device-code request carried every scope; GitHub's token
+  came back with `gist, read:org, repo, workflow`, an earlier grant's
+  scopes, though the owner's GitHub CLI authorization lists both. On the
+  same throwaway login, `gh auth refresh -h github.com -s project,admin:org`
+  got them. GitHub documents that granted scopes can be fewer than those
+  requested, and that an app may send the user through the flow again
+  (docs.github.com, "Scopes for OAuth apps", read 2026-12-02).
+  - `signInOnce` asks once more, for the missing scopes alone, with
+    `gh auth refresh` in the same folder (gh 2.105.0 keeps the token's
+    scopes and adds these; `-h` lets it run with its output not a
+    terminal), and reads the token again. A sign-in with every scope asks
+    nothing more.
+  - It asks once: when the second approval does not finish or still falls
+    short, the run stops as before, naming what the token lacks.
+  - Not in this record: `owner-step`'s own sign-in (one scope, its own
+    check) can fall short the same way.

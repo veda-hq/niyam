@@ -548,7 +548,10 @@ on any platform without a token store, `niyam env` prints the lock alone.
    shows it Verified by the agent (asking again when the network or GitHub
    fails for a moment), and deletes the branch. The steps that act as you
    (giving the agent access, the board, the `FIGMA_LIBRARY` secret) share one browser approval, for
-   that run only. The files git tracks in your checkout are never changed: once every step has run,
+   that run only. When GitHub's token from it leaves out a scope the run
+   asked for (GitHub can keep an earlier grant's scopes instead), `onboard`
+   asks for the missing ones once more, a second approval, with
+   `gh auth refresh` in the same throwaway folder. The files git tracks in your checkout are never changed: once every step has run,
    `onboard` commits the files it changes as the agent, signed, on the
    branch `niyam/onboard` from the default branch's tip, in a
    temporary repository it deletes afterwards, pushes it as the agent and

@@ -72,6 +72,13 @@ export function signInLines(sys: Sys, show: (line: string) => void): (raw: strin
  * the code, and the link, which this opens in the browser; gh's tips and
  * notes about its own setup are dropped, and any other line, its errors
  * included, is shown as gh wrote it.
+ *
+ * GitHub can hand back a token without scopes gh asked for, keeping an
+ * earlier grant's instead (seen 2026-12-02, #744). When a scope the run
+ * needs is missing, this asks for it once more with `gh auth refresh` in the
+ * same folder, a second approval shown and opened as the first, and reads
+ * the token again. When that one does not finish, the first token stands,
+ * and the caller names what it lacks.
  */
 export async function signInOnce(sys: Sys, scopes: readonly string[], show: (line: string) => void = () => {}): Promise<OwnerToken | { problem: string }> {
   const dir = sys.tempDir();
@@ -87,21 +94,34 @@ export async function signInOnce(sys: Sys, scopes: readonly string[], show: (lin
       // Should gh offer to set up git, it would change this file, not the owner's.
       GIT_CONFIG_GLOBAL: `${dir}/gitconfig`,
     };
+    const lines = signInLines(sys, show);
     // SSH as the protocol, with no key, keeps gh from asking to set up git's credentials.
     const args = ['auth', 'login', '--web', '-h', GITHUB_HOST, '-p', 'ssh', '--skip-ssh-key', '--insecure-storage'];
-    const code = await sys.converse('gh', [...args, ...(scopes.length > 0 ? ['-s', scopes.join(',')] : [])], { env }, signInLines(sys, show));
+    const code = await sys.converse('gh', [...args, ...(scopes.length > 0 ? ['-s', scopes.join(',')] : [])], { env }, lines);
     if (code !== 0) return { problem: 'the GitHub sign-in in the browser did not finish' };
-    const read = sys.exec('gh', ['auth', 'token', '-h', GITHUB_HOST], { env });
-    const token = read.stdout.trim();
-    if (read.code !== 0 || !token) return { problem: 'gh did not hand over the token from the sign-in' };
-    const me = await sys.http(`${API}/user`, { token });
-    const login = (me.json as { login?: unknown } | null)?.login;
-    if (me.status !== 200 || typeof login !== 'string') return { problem: `GitHub did not accept the token from the sign-in (HTTP ${me.status})` };
-    const granted = (me.headers?.['x-oauth-scopes'] ?? '').split(',').map((scope) => scope.trim()).filter(Boolean);
-    return { login, token, scopes: granted };
+    const signed = await signedIn(sys, env);
+    if ('problem' in signed) return signed;
+    const missing = scopes.filter((scope) => !signed.scopes.includes(scope));
+    if (missing.length === 0) return signed;
+    show(`GitHub left out ${missing.join(', ')}; approve once more to add them`);
+    // gh keeps the token's scopes and adds these; -h lets it run with its output not a terminal.
+    const again = await sys.converse('gh', ['auth', 'refresh', '-h', GITHUB_HOST, '-s', missing.join(',')], { env }, lines);
+    return again === 0 ? await signedIn(sys, env) : signed;
   } finally {
     sys.remove(dir);
   }
+}
+
+/** The token gh holds in `env`'s folder, the login GitHub knows it as and its scopes, else why not. */
+async function signedIn(sys: Sys, env: Record<string, string | undefined>): Promise<OwnerToken | { problem: string }> {
+  const read = sys.exec('gh', ['auth', 'token', '-h', GITHUB_HOST], { env });
+  const token = read.stdout.trim();
+  if (read.code !== 0 || !token) return { problem: 'gh did not hand over the token from the sign-in' };
+  const me = await sys.http(`${API}/user`, { token });
+  const login = (me.json as { login?: unknown } | null)?.login;
+  if (me.status !== 200 || typeof login !== 'string') return { problem: `GitHub did not accept the token from the sign-in (HTTP ${me.status})` };
+  const granted = (me.headers?.['x-oauth-scopes'] ?? '').split(',').map((scope) => scope.trim()).filter(Boolean);
+  return { login, token, scopes: granted };
 }
 
 /** The token when the sign-in was the owner's and has every scope, else why not. */
