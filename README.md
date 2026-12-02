@@ -2122,6 +2122,11 @@ section, read as the slice stood at the owner's latest answer:
 **Guards:** `.github/workflows/ci.yml`, `scripts/*.mjs`, `.githooks/`
 ```
 
+A section whose first word is `none`, in any case (`none.`, `None`, `- none`,
+`none (…)`), names nothing, whatever follows: the prose that explains a
+"none" often lists the guard floor, and Guard does not read it as names
+(#729). A slice that means "none but X" names X without opening on "none".
+
 Guard counts answers since the later of the slice joining its Work item and
 the Work item's last `approved` label (#534). For a slice already there, the
 label is an answer itself. The latest unedited answer from an owner counts,

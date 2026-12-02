@@ -2741,3 +2741,20 @@
   - Rejected: an `issues: closed` trigger, taking the label off at once. It
     changes `onboard`'s template and every caller's workflow, and still needs
     the sweep for the backlog.
+- **2026-12-02 — Record: a **Guards:** section that opens with "none" names
+  nothing (Work item #468, slice #729).** Guard counted every path written in
+  a section, and a client's slices often write "none." and then list the
+  guard floor to explain it, so the explanation approved the whole floor: a
+  client pull request passed Guard with three `.github/` changes against a
+  slice whose section said "none".
+  - `guardsNamed` returns no names when the section's first word, after its
+    split and strip, is `none` in any case. It fails closed: a slice that
+    means "none but X" names X without opening on "none". `none.md` is still
+    a name.
+  - Fixed in the parser, not the slice convention: a convention reaches no
+    slice already written, and 21 of one client's 94 slices with a section
+    change their named set, 10 of them open.
+  - Rejected: reading list items only. Most real sections are inline
+    backticked comma lists.
+  - Not caught: negation prose in a section that does not open with "none"
+    ("no `.github/`, …") still names what it mentions.
