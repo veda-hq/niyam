@@ -124,19 +124,18 @@ export function section(body, name) {
  * The paths and patterns a **Guards:** section names: each word with a `.`
  * or a `/` in it, backticks, list marks and commas aside. `dir/` names
  * everything under it; `*` matches within one folder and `**` across them.
+ * A section whose first word is `none`, in any case, names nothing, whatever
+ * follows it: the prose that explains a "none" often lists the guard floor,
+ * and reading those as names would approve the whole floor (#729). It fails
+ * closed: a slice that means "none but X" names X without opening on "none".
  * @param {string | undefined} text @returns {string[]}
  */
 export function guardsNamed(text) {
   if (!text) return [];
-  return [
-    ...new Set(
-      text
-        // One separator at a time: the empty words between two go with the prose.
-        .split(/[\s,;`]/)
-        .map((word) => word.replace(/^[-*(]+|[).:]+$/g, ''))
-        .filter((word) => /[./]/.test(word)),
-    ),
-  ];
+  // One separator at a time: the empty words between two go with the prose.
+  const words = text.split(/[\s,;`]/).map((word) => word.replace(/^[-*(]+|[).:]+$/g, ''));
+  if (words.find(Boolean)?.toLowerCase() === 'none') return [];
+  return [...new Set(words.filter((word) => /[./]/.test(word)))];
 }
 
 /** Whether one of `names` names `path`. @param {string[]} names @param {string} path */

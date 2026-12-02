@@ -110,6 +110,10 @@ function evaluate(expression, context) {
   return value;
 }
 
+/** athya-hq/athya_mono#4251 v2's **Guards:** text, verbatim: "none", then the guard floor by way of explanation. */
+const NONE_AND_FLOOR =
+  "none. niyam v0.8.0's guard floor (pinned by `.github/workflows/niyam-guard.yml`): `.github/`, `.githooks/`, `.husky/`, `lefthook.yml`, `.dvara.json`, `.dvara/records-baseline.json`, `.gitleaks.toml`, `.trufflehog-exclude`, and the root `package.json`'s scripts. None is changed: the root `package.json` changes only its `@athya-hq/rules` version, not its scripts. `.github/niyam.json` adds no `\"guard\"` list.";
+
 const WORKFLOW = (jobs) => `name: x\non: push\njobs:\n${jobs.map(([id, name]) => `  ${id}:\n${name ? `    name: ${name}\n` : ''}    runs-on: ubuntu-latest\n    steps: [{ run: 'true' }]\n`).join('')}`;
 
 /**
@@ -237,6 +241,22 @@ describe('reading the slice', () => {
     assert.deepEqual(guardsNamed(undefined), []);
     assert.deepEqual(guardsNamed('-- (a.md)'), ['a.md']);
     assert.deepEqual(guardsNamed('--a.md'), ['a.md']);
+  });
+
+  test('guardsNamed names nothing for a section that opens with "none", whatever explains it (#729)', () => {
+    // athya-hq/athya_mono#4251 v2: its floor, listed to explain "none", approved athya_mono#4281's .github/ changes.
+    assert.deepEqual(guardsNamed(section(`**Guards:** ${NONE_AND_FLOOR}`, 'Guards')), []);
+    assert.deepEqual(guardsNamed('none (no file under `.github/` changes; `package.json` keeps its scripts)'), []);
+    // In any case, after a list mark, and with nothing after it.
+    assert.deepEqual(guardsNamed('None: `.githooks/` is not touched.'), []);
+    assert.deepEqual(guardsNamed('- none\n- `.husky/` stays'), []);
+    assert.deepEqual(guardsNamed('none'), []);
+    // A word that only starts with it is a name; "none" after the first word is prose, as before.
+    assert.deepEqual(guardsNamed('`none.md`, `.github/x.yml`'), ['none.md', '.github/x.yml']);
+    assert.deepEqual(guardsNamed('nonesuch/ and a.md'), ['nonesuch/', 'a.md']);
+    assert.deepEqual(guardsNamed('`a.md`; none other'), ['a.md']);
+    // A section with no word at all names nothing.
+    assert.deepEqual(guardsNamed('- *'), []);
   });
 
   test('named matches paths, folders and globs', () => {
@@ -530,6 +550,13 @@ describe('judging a pull request', () => {
 
   test('a guard file the approved Guards: names passes', async () => {
     assert.deepEqual(await judge(github({ files: [modified('.github/workflows/ci.yml')], contents: ciContents() }), REPO, 1, OWNERS, []), []);
+  });
+
+  test('an approved Guards: that opens with "none" passes no guard file, though its prose lists the floor (#729)', async () => {
+    const [refusal, ...rest] = await judge(github({ files: [modified('.github/workflows/ci.yml')], contents: ciContents(), body: `**Guards:** ${NONE_AND_FLOOR}\n\n**Cost:** none` }), REPO, 1, OWNERS, []);
+    assert.equal(rest.length, 0);
+    assert.equal(refusal.file, '.github/workflows/ci.yml');
+    assert.match(refusal.message, /changes a guard file, \.github\/workflows\/ci\.yml, and slice #10's \*\*Guards:\*\* section, as it stood when .*, does not name it/);
   });
 
   describe("a slice in another repository, such as a repository's work planned elsewhere", () => {
