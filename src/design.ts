@@ -118,8 +118,13 @@ interface StatesPage {
   subIssues: { nodes: State[]; pageInfo?: { hasNextPage: boolean; endCursor: string | null } };
 }
 
-/** A work item's kind, from its `Kind:` line, bold or plain: `**Kind:** Process.` is Process. */
-const KIND_LINE = /^\s*(?:\*\*)?Kind:(?:\*\*)?\s*([A-Za-z]+)/mi;
+/**
+ * A work item's kind, from its `Kind:` line, bold or plain, and as a list
+ * item or not: `**Kind:** Process.` and `- **Kind:** Process.` are Process.
+ * The marker (`-`, `*` or `+`) needs a space after it, as a list item does,
+ * so the first `*` of `**Kind:**` is never read as one.
+ */
+const KIND_LINE = /^\s*(?:[-*+]\s+)?(?:\*\*)?Kind:(?:\*\*)?\s*([A-Za-z]+)/mi;
 
 /** The kind a work item's body names, or undefined when it has no `Kind:` line. */
 export function workItemKind(body: string | null | undefined): string | undefined {

@@ -147,6 +147,14 @@ describe('workItemKind', () => {
     ['Goal: x\n**Kind:** Experience.\nMore', 'Experience'],
     ['Kind: Process (spec is a published page).', 'Process'],
     ['  kind:   experience', 'experience'],
+    ['- **Kind:** Contract (identity, sync).', 'Contract'],
+    ['* Kind: Process.', 'Process'],
+    ['+ **Kind:** Experience', 'Experience'],
+    ['Goal: x\n  -   **Kind:** Process.', 'Process'],
+    ['-**Kind:** Process.', undefined],
+    ['a Kind: Process', undefined],
+    ['see - Kind: Process', undefined],
+    ['-- Kind: Process', undefined],
     ['The Kind: line comes later', undefined],
     ['', undefined],
     [null, undefined],
@@ -274,6 +282,12 @@ describe('prDesign', () => {
   it('reads the plain Kind: line as well as the bold one', async () => {
     const sys = actions([state(34, 'no link yet')], AGENT, 'Slice: #12', workItem('Kind: Process (spec is a published page).'));
     assert.deepEqual((await check(sys)).out, ['✓ pr-design: #12 builds Process work item #7; frames are for Experience work']);
+    assert.equal(figmaCalls(sys), 0);
+  });
+
+  it('reads a Kind: line written as a list item (athya_mono#4333)', async () => {
+    const sys = actions([state(34, 'no link yet')], AGENT, 'Slice: #12', workItem('**Goal:** one identity.\n\n- **Kind:** Contract (identity, sync).\n- **Spec:** none.'));
+    assert.deepEqual(await check(sys), { code: 0, out: ['✓ pr-design: #12 builds Contract work item #7; frames are for Experience work'], err: [] });
     assert.equal(figmaCalls(sys), 0);
   });
 
