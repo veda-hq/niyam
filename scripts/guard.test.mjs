@@ -917,7 +917,11 @@ describe('judging a pull request', () => {
       draft: true,
       ...extra,
     });
-    const tested = (number, body, title = '✨ feat(x): y') => ({ [`/repos/${REPO}/pulls/${number}`]: { title, body, user: { login: 'AthyaBot', type: 'User' } } });
+    /** Pull request `number`, which the draft tests; with `files`, GitHub also lists its own diff. */
+    const tested = (number, body, title = '✨ feat(x): y', { files, user = { login: 'AthyaBot', type: 'User' } } = {}) => ({
+      [`/repos/${REPO}/pulls/${number}`]: { number, title, body, user, ...(files && { changed_files: files.length }) },
+      ...(files && { [`/repos/${REPO}/pulls/${number}/files`]: files }),
+    });
     const githooks = '**Guards:** `.githooks/`';
 
     test('mergifyTests reads the pull requests a draft of Mergify’s tests, and nothing else', () => {
@@ -1037,10 +1041,78 @@ describe('judging a pull request', () => {
         [`/repos/${NIYAM}/git/ref/tags/v0.6.17`]: { object: { type: 'commit', sha: 'd'.repeat(40) } },
         [`/repos/${NIYAM}/compare/main...${'d'.repeat(40)}`]: { status: 'behind' },
       };
-      const onboard = tested(2, 'no slice', '🔧 chore(niyam): onboard at v0.6.17');
+      const onboard = tested(2, 'no slice', '🔧 chore(niyam): onboard at v0.6.17', { files });
       assert.deepEqual(await judge(github({ files, contents, body: 'none', pull: draft(), over: { ...tag, ...onboard } }), REPO, 1, OWNERS, []), []);
       // The draft's own title is no onboard's, so as itself it is refused, as #3822 was.
       assert.equal((await judge(github({ files, contents, body: 'none', pull: draft('merge queue: checking it'), over: { ...tag, ...onboard } }), REPO, 1, OWNERS, [])).length, 1);
+    });
+
+    describe('batched with another pull request, an exemption covers its own pull request’s files alone (#736)', () => {
+      const pin = (from, to) => `@@ -1 +1 @@\n-    uses: veda-hq/niyam/.github/workflows/checks.yml@v${from}\n+    uses: veda-hq/niyam/.github/workflows/checks.yml@v${to}`;
+      const onboarded = modified('.github/workflows/niyam.yml', pin('0.6.16', '0.6.17'));
+      const build = modified('.github/workflows/build.yml');
+      // One job, named after no check main requires, in every workflow, so only the guard-file rule judges them.
+      const contents = Object.fromEntries(['niyam', 'build', 'other', 'deps'].flatMap((name) => [`.github/workflows/${name}.yml@h`, `.github/workflows/${name}.yml@m`].map((key) => [key, WORKFLOW([['lint']])])));
+      const tag = {
+        [`/repos/${NIYAM}/git/ref/tags/v0.6.17`]: { object: { type: 'commit', sha: 'd'.repeat(40) } },
+        [`/repos/${NIYAM}/compare/main...${'d'.repeat(40)}`]: { status: 'behind' },
+      };
+      const batch = draft('merge queue: checking #2 + #3 together on main (7514101)');
+      /** The draft of `files`, testing #2, the onboard of `own`, batched with #3, whose body is `body`. */
+      const judged = async (files, { own = [onboarded], body = 'no slice', guards = 'none', two = {} } = {}) => {
+        const onboard = tested(2, 'no slice', '🔧 chore(niyam): onboard at v0.6.17', { files: own });
+        const gh = github({ files, contents, body: guards, pull: batch, over: { ...tag, ...onboard, ...tested(3, body), ...two } });
+        return { gh, refusals: await judge(gh, REPO, 1, OWNERS, []) };
+      };
+
+      test('athya_mono#4307: the onboard’s pin files pass as the onboard; the other’s file is judged', async () => {
+        const { gh, refusals } = await judged([onboarded, build]);
+        assert.deepEqual(refusals.map((one) => one.file), ['.github/workflows/build.yml']);
+        assert.match(refusals[0].message, /^This is Mergify's merge-queue draft testing #2, #3, and none of them passes this\. As #2: This pull request changes a guard file, \.github\/workflows\/build\.yml, and names no slice\./);
+        // The onboard's own diff is read, and only for the pull request that could be exempt.
+        assert.ok(gh.calls.some((call) => call.startsWith(`/repos/${REPO}/pulls/2/files`)));
+        assert.ok(!gh.calls.some((call) => call.startsWith(`/repos/${REPO}/pulls/3/files`)));
+        // With #3's slice naming its file, the batch passes whole.
+        assert.deepEqual((await judged([onboarded, build], { body: 'Slice: #10', guards: '**Guards:** `.github/workflows/build.yml`' })).refusals, []);
+      });
+
+      test('Dependabot’s sha moves pass as Dependabot’s; the other’s file is judged', async () => {
+        const deps = modified('.github/workflows/deps.yml', `@@ -1 +1 @@\n-      - uses: actions/checkout@${SHA_A} # v7.0.0\n+      - uses: actions/checkout@${SHA_B} # v7.0.1`);
+        const dependabot = tested(2, 'no slice', 'build(deps): bump actions/checkout', { files: [deps], user: { login: 'dependabot[bot]', type: 'Bot' } });
+        assert.deepEqual((await judged([deps, build], { two: dependabot })).refusals.map((one) => one.file), ['.github/workflows/build.yml']);
+        assert.deepEqual((await judged([deps, build], { two: dependabot, body: 'Slice: #10', guards: '**Guards:** `.github/workflows/build.yml`' })).refusals, []);
+        // Not Dependabot's, the same moves are judged.
+        const someone = tested(2, 'no slice', 'build(deps): bump actions/checkout', { files: [deps] });
+        assert.deepEqual((await judged([deps], { two: someone })).refusals.map((one) => one.file), ['.github/workflows/deps.yml']);
+      });
+
+      test('a file the onboard changes otherwise in the draft, or does not change, is judged', async () => {
+        // The other pull request moves the same pin in a file of its own.
+        const other = modified('.github/workflows/other.yml', onboarded.patch);
+        assert.deepEqual((await judged([onboarded, other])).refusals.map((one) => one.file), ['.github/workflows/other.yml']);
+        // The other pull request changes the onboard's file too.
+        const both = modified('.github/workflows/niyam.yml', `${onboarded.patch}\n@@ -9 +9 @@\n-a\n+b`);
+        assert.deepEqual((await judged([both])).refusals.map((one) => one.file), ['.github/workflows/niyam.yml']);
+        // The draft renames a guard file onto it, with the same lines.
+        const renamed = { ...onboarded, status: 'renamed', previous_filename: '.githooks/pre-push' };
+        assert.deepEqual((await judged([renamed])).refusals.map((one) => one.file).sort(),['.githooks/pre-push', '.github/workflows/niyam.yml']);
+      });
+
+      test('the onboard’s own diff decides: one that is no onboard change, or that GitHub lists short, exempts nothing', async () => {
+        // The onboard itself changes a file beyond its pins, though not one the draft shares.
+        assert.deepEqual((await judged([onboarded], { own: [onboarded, build] })).refusals.map((one) => one.file), ['.github/workflows/niyam.yml']);
+        // GitHub lists fewer of its files than it changed.
+        const short = { [`/repos/${REPO}/pulls/2`]: { number: 2, title: '🔧 chore(niyam): onboard at v0.6.17', body: 'no slice', user: { login: 'AthyaBot', type: 'User' }, changed_files: 2 } };
+        assert.deepEqual((await judged([onboarded], { two: short })).refusals.map((one) => one.file), ['.github/workflows/niyam.yml']);
+        // Listed whole, the same diff passes.
+        assert.deepEqual((await judged([onboarded])).refusals, []);
+        // The same lines under another hunk header, as a batch on a newer base shows them, are the same change.
+        const shifted = modified('.github/workflows/niyam.yml', onboarded.patch.replace('@@ -1 +1 @@', '@@ -31 +31 @@'));
+        assert.deepEqual((await judged([shifted])).refusals, []);
+        // A tested pull request with any other title exempts nothing, whatever its diff.
+        const ordinary = tested(2, 'no slice', '✨ feat(x): y', { files: [onboarded] });
+        assert.deepEqual((await judged([onboarded], { two: ordinary })).refusals.map((one) => one.file), ['.github/workflows/niyam.yml']);
+      });
     });
 
     test('a draft not of Mergify’s, or with work rules off, is judged as itself', async () => {
