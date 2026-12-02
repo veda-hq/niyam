@@ -83,7 +83,8 @@ describe('signInOnce', () => {
         [
           [['auth', 'login', '--web', '-h', 'github.com', '-p', 'ssh', '--skip-ssh-key', '--insecure-storage', '-s', 'project,admin:org'], true],
           [['auth', 'token', '-h', 'github.com'], undefined],
-          [['auth', 'refresh', '-h', 'github.com', '-s', 'project,admin:org'], true],
+          // --insecure-storage: without it gh writes the token to the owner's keychain, which no GH_CONFIG_DIR scopes (#751).
+          [['auth', 'refresh', '-h', 'github.com', '-s', 'project,admin:org', '--insecure-storage'], true],
           [['auth', 'token', '-h', 'github.com'], undefined],
         ],
       );
@@ -105,7 +106,7 @@ describe('signInOnce', () => {
       const sys = narrowing();
       sys.acceptToken(OWNER_TOKEN, 'example-owner', { 'x-oauth-scopes': 'gist, project, read:org, repo' });
       await signInOnce(sys, ['project', 'admin:org']);
-      assert.deepEqual(sys.calls.find((c) => c.args[1] === 'refresh')?.args, ['auth', 'refresh', '-h', 'github.com', '-s', 'admin:org']);
+      assert.deepEqual(sys.calls.find((c) => c.args[1] === 'refresh')?.args, ['auth', 'refresh', '-h', 'github.com', '-s', 'admin:org', '--insecure-storage']);
     });
 
     it('keeps the first token when the second approval does not finish, so the caller names what it lacks', async () => {

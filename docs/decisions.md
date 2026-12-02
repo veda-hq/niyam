@@ -2820,4 +2820,14 @@
     `hosts.yml` (`pkg/cmd/auth/refresh/refresh.go:293`,
     `internal/config/config.go:520-525` at v2.105.0, read 2026-12-02), and
     `GH_CONFIG_DIR` does not scope the keychain. `signInOnce`'s refresh
-    does not pass it yet; that is a follow-up of its own.
+    passes it too, from State #751 (below).
+- **2026-12-02 — Record: onboard's second approval keeps its token out of
+  the keychain (State #751 of P-35).** v0.8.5's `gh auth refresh` left out
+  `--insecure-storage`. gh 2.105.0's refresh then stores the token with
+  secure storage, `keyring.Set("gh:github.com", <login>, <token>)`
+  (`internal/config/config.go`, `login`), and the keychain is not scoped by
+  `GH_CONFIG_DIR`. So when GitHub narrowed the first grant, the one-run
+  token replaced the owner's own gh login in the keychain and outlived the
+  throwaway folder. The refresh now passes `--insecure-storage`, as the
+  first sign-in does, so the token stays in the folder and goes with it.
+  Found by the owner-step session (#749), whose own refresh passes it.
