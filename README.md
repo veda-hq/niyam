@@ -1970,7 +1970,11 @@ git's global config pointed inside the folder. It then signs in with one
 browser approval of gh's device code: `gh auth login -h github.com -p https
 --skip-ssh-key -w -s <scope> --insecure-storage`. The scope is `admin:org`
 for issue types and `repo` for the others; gh always adds `repo`, `read:org`
-and `gist`. The token stays in that folder: never in the keychain, the
+and `gist`. When GitHub's token leaves the scope out (GitHub can keep an
+earlier grant's scopes instead), it asks for it once more, a second
+approval, with `gh auth refresh -h github.com -s <scope> --insecure-storage`
+in the same folder, and stops, changing nothing, when that one does not
+finish or still lacks it. The token stays in that folder: never in the keychain, the
 owner's gh config, git's or SSH's settings, a command's arguments or the
 output. Every call goes through `gh api` there, and none is made unless the
 folder holds the token, so gh can never fall back to another login.

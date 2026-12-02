@@ -2810,5 +2810,14 @@
     nothing more.
   - It asks once: when the second approval does not finish or still falls
     short, the run stops as before, naming what the token lacks.
-  - Not in this record: `owner-step`'s own sign-in (one scope, its own
-    check) can fall short the same way.
+  - `owner-step`'s own sign-in (one scope, its own check) fell short the
+    same way, and asks once more too (State #749): `gh auth refresh -h
+    github.com -s <scope> --insecure-storage` in its throwaway folder, then
+    the same check that the folder holds the token, and the login and
+    scopes read again. `--insecure-storage` keeps the refreshed token in
+    the folder: without it gh 2.105.0's refresh saves the token to the
+    system keychain under `gh:github.com` and takes it out of the folder's
+    `hosts.yml` (`pkg/cmd/auth/refresh/refresh.go:293`,
+    `internal/config/config.go:520-525` at v2.105.0, read 2026-12-02), and
+    `GH_CONFIG_DIR` does not scope the keychain. `signInOnce`'s refresh
+    does not pass it yet; that is a follow-up of its own.

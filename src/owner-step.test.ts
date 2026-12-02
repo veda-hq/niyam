@@ -10,13 +10,18 @@ import type { ExecResult } from './types.ts';
 
 const OWNER = 'example-owner';
 const SECRET = 'gho_throwaway_secret';
+/** The token a second approval, `gh auth refresh`, leaves in the folder. */
+const REFRESHED = 'gho_refreshed_secret';
 const ROOT = '/var/folders/xy/T';
 const DIR = `${ROOT}/${FOLDER_PREFIX}1`;
 
 type Reply = { status: number; json?: unknown } | ((body: unknown) => { status: number; json?: unknown });
 
-/** A Mac where the owner signs in to gh in the browser, and GitHub answers `gh api` from `replies`. */
-function world(replies: Record<string, Reply> = {}, scopes = 'admin:org, gist, read:org, repo'): { sys: FakeSys; api: Call[] } {
+/**
+ * A Mac where the owner signs in to gh in the browser, and GitHub answers `gh api` from `replies`,
+ * naming `scopes` for the sign-in's token and `refreshed` for the one a second approval leaves.
+ */
+function world(replies: Record<string, Reply> = {}, scopes = 'admin:org, gist, read:org, repo', refreshed = scopes): { sys: FakeSys; api: Call[] } {
   const sys = new FakeSys();
   sys.ghToken = SECRET;
   const api: Call[] = [];
@@ -30,7 +35,9 @@ function world(replies: Record<string, Reply> = {}, scopes = 'admin:org, gist, r
     const route = routes[`${method} ${call.args[1]}`] ?? { status: 404, json: { message: 'Not Found' } };
     const { status, json } = typeof route === 'function' ? route(call.input === undefined ? undefined : JSON.parse(call.input)) : route;
     const body = json === undefined ? '' : JSON.stringify(json);
-    const head = call.args.includes('--include') ? `HTTP/2.0 ${status} OK\r\nX-Oauth-Scopes: ${scopes}\r\nContent-Type: application/json\r\n\r\n` : '';
+    const held = sys.files.get(`${call.env?.GH_CONFIG_DIR}/hosts.yml`) ?? '';
+    const granted = held.includes(`oauth_token: ${REFRESHED}`) ? refreshed : scopes;
+    const head = call.args.includes('--include') ? `HTTP/2.0 ${status} OK\r\nX-Oauth-Scopes: ${granted}\r\nContent-Type: application/json\r\n\r\n` : '';
     return status < 400 ? { code: 0, stdout: `${head}${body}`, stderr: '' } : { code: 1, stdout: `${head}${body}`, stderr: `gh: ${(json as { message?: string })?.message ?? 'failed'} (HTTP ${status})\n` };
   };
   sys.answers = ['yes'];
@@ -45,9 +52,11 @@ const types = (enabled: Record<string, boolean>): { status: number; json: unknow
 
 /** What a run must never do with the token: put it in a command's arguments, its output, or a file outside the throwaway folder. */
 function noLeak(sys: FakeSys, out: string[], err: string[]): void {
-  for (const call of sys.calls) assert.ok(!JSON.stringify({ args: call.args, env: call.env, input: call.input }).includes(SECRET), `token in a command's arguments, environment or input: ${call.command}`);
-  for (const line of [...out, ...err]) assert.ok(!line.includes(SECRET), `token printed: ${line}`);
-  for (const [path, data] of sys.files) if (data.includes(SECRET)) assert.ok(path.startsWith(`${DIR}/`), `token written to ${path}`);
+  for (const secret of [SECRET, REFRESHED]) {
+    for (const call of sys.calls) assert.ok(!JSON.stringify({ args: call.args, env: call.env, input: call.input }).includes(secret), `token in a command's arguments, environment or input: ${call.command}`);
+    for (const line of [...out, ...err]) assert.ok(!line.includes(secret), `token printed: ${line}`);
+    for (const [path, data] of sys.files) if (data.includes(secret)) assert.ok(path.startsWith(`${DIR}/`), `token written to ${path}`);
+  }
 }
 
 /**
@@ -57,7 +66,7 @@ function noLeak(sys: FakeSys, out: string[], err: string[]): void {
 function cleaned(sys: FakeSys, out: string[]): void {
   assert.ok(sys.removed.includes(DIR));
   assert.ok(![...sys.files.keys()].some((path) => path.startsWith(`${DIR}/`)));
-  assert.ok(!sys.calls.some((call) => call.command === 'gh' && call.args[0] === 'auth' && call.args[1] !== 'login'));
+  assert.ok(!sys.calls.some((call) => call.command === 'gh' && call.args[0] === 'auth' && !['login', 'refresh'].includes(call.args[1] as string)));
   assert.equal(out.at(-1), `The GitHub CLI token stays valid on GitHub until you revoke it: ${REVOKE}`);
   assert.equal(sys.interrupts.length, 0);
 }
@@ -279,6 +288,105 @@ describe('owner-step', () => {
     const fourth = capture();
     assert.equal(await ownerStep(refused.sys, fourth.io, ['issue-types', 'veda-hq']), 1);
     assert.match(fourth.out.join('\n'), /✗ GitHub did not accept the sign-in \(gh: Bad credentials \(HTTP 401\)\)/);
+  });
+
+  describe('when GitHub leaves out the scope gh asked for (#749)', () => {
+    const DEVICE = 'https://github.com/login/device';
+    const LOGIN = 'auth login -h github.com -p https --skip-ssh-key -w -s admin:org --insecure-storage';
+    // --insecure-storage keeps the token in the folder: without it gh 2.105.0 saves it to the keychain.
+    const REFRESH = 'auth refresh -h github.com -s admin:org --insecure-storage';
+    const NOT_GRANTED = ['✗ the sign-in did not grant admin:org, so nothing changed', '✓ deleted the throwaway gh folder and the token in it', REVOKED];
+    /** GitHub's first token keeps an earlier grant's scopes, as on 2026-12-02; a second approval's has `refreshed`. */
+    function narrowing(replies: Record<string, Reply> = {}, refreshed = 'admin:org, gist, read:org, repo, workflow'): ReturnType<typeof world> {
+      const all = types(Object.fromEntries(ISSUE_TYPES.map((type) => [type.name, true])));
+      const made = world({ 'GET user/memberships/orgs/veda-hq': ADMIN, 'GET orgs/veda-hq/issue-types': all, ...replies }, 'gist, read:org, repo, workflow', refreshed);
+      made.sys.ghRefreshToken = REFRESHED;
+      return made;
+    }
+    /** Each gh call, as its arguments, an API call as its path alone. */
+    const ghCalls = (sys: FakeSys): string[] => sys.calls.filter((call) => call.command === 'gh').map((call) => (call.args[0] === 'api' ? `api ${call.args[1]}` : call.args.join(' ')));
+
+    it('asks for it once more with gh auth refresh in the same folder, the token kept there, and reads the token again', async () => {
+      const { sys } = narrowing();
+      const options = optionsOf(sys);
+      const { io, out, err } = capture();
+      assert.equal(await ownerStep(sys, io, ['issue-types', 'veda-hq']), 0, out.join('\n'));
+      assert.deepEqual(ghCalls(sys), [LOGIN, 'api user', REFRESH, 'api user', 'api user/memberships/orgs/veda-hq', 'api orgs/veda-hq/issue-types']);
+      assert.deepEqual(
+        options.filter((one) => one.command === 'gh').map((one) => one.keys.join(' ')),
+        ['env interactive', 'env timeoutMs', 'env interactive', 'env timeoutMs', 'env timeoutMs', 'env timeoutMs'],
+      );
+      for (const call of sys.calls.filter((one) => one.command === 'gh')) assert.deepEqual([call.env?.GH_CONFIG_DIR, call.env?.GH_TOKEN], [DIR, undefined], call.args.join(' '));
+      assert.deepEqual(out.slice(3), [
+        '  one-time code 1881-F156 (copied)',
+        `  approve it at ${DEVICE}`,
+        '  GitHub left out admin:org; approve once more to add it',
+        '  one-time code 1881-F156 (copied)',
+        `  approve it at ${DEVICE}`,
+        '  signed in as example-owner',
+        ...afterSignIn(out).slice(1),
+      ]);
+      assert.deepEqual(sys.opened, [DEVICE, DEVICE]);
+      noLeak(sys, out, err);
+      cleaned(sys, out);
+    });
+
+    it('stops as before when the second approval does not finish, reading no token after it', async () => {
+      const { sys } = narrowing();
+      sys.ghRefreshToken = undefined;
+      const { io, out } = capture();
+      assert.equal(await ownerStep(sys, io, ['issue-types', 'veda-hq']), 1);
+      assert.deepEqual(ghCalls(sys), [LOGIN, 'api user', REFRESH]);
+      assert.deepEqual(afterSignIn(out), NOT_GRANTED);
+      cleaned(sys, out);
+    });
+
+    it('reads nothing when the second approval left its token outside the folder, as in the keychain', async () => {
+      const { sys } = narrowing();
+      const inner = sys.execOverride;
+      sys.execOverride = (call) => {
+        if (call.args[1] !== 'refresh') return inner(call);
+        // What gh does with the keychain: the token goes there, and out of the folder's file.
+        sys.files.set(`${DIR}/hosts.yml`, 'github.com:\n    user: example-owner\n');
+        return { code: 0, stdout: '', stderr: '' };
+      };
+      const { io, out } = capture();
+      assert.equal(await ownerStep(sys, io, ['issue-types', 'veda-hq']), 1);
+      assert.deepEqual(ghCalls(sys), [LOGIN, 'api user', REFRESH]);
+      assert.deepEqual(afterSignIn(out), ['✗ the sign-in did not grant admin:org, so nothing changed', '✓ deleted the throwaway gh folder', REVOKED]);
+    });
+
+    it('asks once, and stops when the second approval still lacks the scope', async () => {
+      const { sys } = narrowing({}, 'gist, read:org, repo, workflow');
+      const { io, out } = capture();
+      assert.equal(await ownerStep(sys, io, ['issue-types', 'veda-hq']), 1);
+      assert.deepEqual(ghCalls(sys), [LOGIN, 'api user', REFRESH, 'api user']);
+      assert.deepEqual(afterSignIn(out), NOT_GRANTED);
+      cleaned(sys, out);
+    });
+
+    it('says when GitHub will not take the token from the second approval', async () => {
+      const { sys } = narrowing({ 'GET user': once({ status: 200, json: { login: OWNER } }, { status: 401, json: { message: 'Bad credentials' } }) });
+      const { io, out } = capture();
+      assert.equal(await ownerStep(sys, io, ['issue-types', 'veda-hq']), 1);
+      assert.deepEqual(ghCalls(sys), [LOGIN, 'api user', REFRESH, 'api user']);
+      assert.match(out.join('\n'), /✗ GitHub did not accept the sign-in \(gh: Bad credentials \(HTTP 401\)\), so nothing changed/);
+    });
+
+    it('stops at a Ctrl-C that comes as the second approval finishes, asking GitHub nothing more', async () => {
+      const { sys } = narrowing();
+      const inner = sys.execOverride;
+      sys.execOverride = (call) => {
+        if (call.args[1] !== 'refresh') return inner(call);
+        sys.interrupt();
+        sys.files.set(`${DIR}/hosts.yml`, `github.com:\n    oauth_token: ${REFRESHED}\n`);
+        return { code: 0, stdout: '', stderr: '' };
+      };
+      const { io, out } = capture();
+      assert.equal(await ownerStep(sys, io, ['issue-types', 'veda-hq']), 130);
+      assert.deepEqual(ghCalls(sys), [LOGIN, 'api user', REFRESH]);
+      assert.deepEqual(afterSignIn(out), ['✗ stopped by Ctrl-C; nothing changed', '✓ deleted the throwaway gh folder and the token in it', REVOKED]);
+    });
   });
 
   it('cleans up at a Ctrl-C during the sign-in, and stops before the next change at one during a change', async () => {
