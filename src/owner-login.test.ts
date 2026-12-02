@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import { OWNER_TOKEN } from './fake-board.test.ts';
 import { FakeSys, HOME, diskWrites } from './fake.test.ts';
-import { asOwner, isOrganisation, ownerScopes, signInLines, signInOnce } from './owner-login.ts';
+import { asOwner, folderToken, isOrganisation, ownerScopes, pinFolderToken, signInLines, signInOnce } from './owner-login.ts';
 
 /** The owner's own gh folder, holding a login the one-run sign-in must never read or change. */
 const OWN_HOSTS = `${HOME}/.config/gh/hosts.yml`;
@@ -256,6 +256,52 @@ describe('signInOnce', () => {
     await assert.rejects(signInOnce(sys, []), /offline/);
     assert.equal(sys.removed.length, 1);
     assert.deepEqual(sys.removed, sys.temps);
+  });
+});
+
+describe('folderToken and pinFolderToken (#755)', () => {
+  const DIR = '/tmp/gh-one-run';
+  const at = (text: string): FakeSys => {
+    const sys = new FakeSys();
+    sys.files.set(`${DIR}/hosts.yml`, text);
+    return sys;
+  };
+
+  it('reads the one token gh wrote, however it spaced the line, and no key that only ends in oauth_token', () => {
+    for (const text of [
+      'github.com:\n    users:\n        example-owner:\n            oauth_token:gho_one\n',
+      'github.com:\n    users:\n        example-owner:\n            oauth_token: gho_one   \n',
+      'github.com:\n    users:\n        example-owner:\n            oauth_token: gho_one\n    other_oauth_token: gho_two\n',
+      'github.com:\n    oauth_token: gho_one\n    users:\n        example-owner:\n            oauth_token: gho_one\n',
+    ]) {
+      assert.equal(folderToken(at(text), DIR), 'gho_one', text);
+    }
+  });
+
+  it('reads none from no file, no token, or two different ones', () => {
+    assert.equal(folderToken(new FakeSys(), DIR), undefined);
+    assert.equal(folderToken(at('github.com:\n    user: example-owner\n'), DIR), undefined);
+    assert.equal(folderToken(at('github.com:\n    oauth_token: gho_one\n    users:\n        x:\n            oauth_token: gho_two\n'), DIR), undefined);
+  });
+
+  it("writes nothing when the host's own line is there already", () => {
+    const sys = at('github.com:\n    oauth_token: gho_one\n    users:\n        example-owner:\n            oauth_token: gho_one\n');
+    const writes = diskWrites(sys);
+    assert.equal(pinFolderToken(sys, DIR), 'gho_one');
+    assert.deepEqual(writes, []);
+  });
+
+  it("writes the host's own line under the host, and only there", () => {
+    const sys = at('github.com:\n    users:\n        example-owner:\n            oauth_token: gho_one\n    user: example-owner\n');
+    assert.equal(pinFolderToken(sys, DIR), 'gho_one');
+    assert.equal(sys.files.get(`${DIR}/hosts.yml`), 'github.com:\n    oauth_token: gho_one\n    users:\n        example-owner:\n            oauth_token: gho_one\n    user: example-owner\n');
+  });
+
+  it('pins nothing, and gives no token, when the file does not open with the host', () => {
+    const sys = at('hosts:\n  github.com:\n      users:\n          example-owner:\n              oauth_token: gho_one\n');
+    const writes = diskWrites(sys);
+    assert.equal(pinFolderToken(sys, DIR), undefined);
+    assert.deepEqual(writes, []);
   });
 });
 

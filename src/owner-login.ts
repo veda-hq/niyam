@@ -143,10 +143,11 @@ export function pinFolderToken(sys: Sys, dir: string): string | undefined {
   if (!token) return undefined;
   const hosts = `${dir}/hosts.yml`;
   const held = sys.read(hosts);
-  const host = new RegExp(`^${GITHUB_HOST.replaceAll('.', '\\.')}:\\n`, 'm');
-  const pinned = /^ {4}oauth_token:/m.test(held) ? held : held.replace(host, `${GITHUB_HOST}:\n    oauth_token: ${token}\n`);
-  if (pinned === held && !/^ {4}oauth_token:/m.test(held)) return undefined;
-  if (pinned !== held) sys.write(hosts, pinned, 0o600);
+  if (/^ {4}oauth_token:/m.test(held)) return token;
+  // gh's hosts.yml opens with the host's own line.
+  const pinned = held.replace(`${GITHUB_HOST}:\n`, `${GITHUB_HOST}:\n    oauth_token: ${token}\n`);
+  if (!pinned.startsWith(`${GITHUB_HOST}:\n    oauth_token: `)) return undefined;
+  sys.write(hosts, pinned, 0o600);
   return token;
 }
 
