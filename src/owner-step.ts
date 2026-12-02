@@ -184,6 +184,16 @@ function holdsToken(sys: Sys, dir: string): boolean {
   return sys.exists(hosts) && /oauth_token:\s*\S/.test(sys.read(hosts));
 }
 
+/** The login the folder's token signs in as and the token's scopes; throws when GitHub does not accept it. */
+function whoAmI(gh: Gh): { login: string; granted: string[] } {
+  const me = gh.api('user', { include: true });
+  const login = (me.json as { login?: unknown } | null)?.login;
+  if (!me.ok || typeof login !== 'string') throw new Error(`GitHub did not accept the sign-in (${me.problem}), so nothing changed`);
+  // The token's scopes, in the header gh printed before the body: a JSON body has no line that starts so.
+  const granted = [...me.printed.matchAll(/^x-oauth-scopes:(.*)/gim)].flatMap((header) => (header[1] as string).split(',')).map((one) => one.trim());
+  return { login, granted };
+}
+
 /** One change a step makes, said before the yes, done after it. */
 interface Change {
   /** What it will do, as the plan says it. */
@@ -711,7 +721,14 @@ export async function ownerStep(sys: Sys, io: Output, args: readonly string[]): 
   return cleanUp().mark === '✗' && code === 0 ? 1 : code;
 }
 
-/** The step from the sign-in on, each result in `results`; throws when it stops before any change. */
+/**
+ * The step from the sign-in on, each result in `results`; throws when it stops before any change.
+ *
+ * GitHub can hand back a token without the scope gh asked for, keeping an earlier grant's instead
+ * (seen 2026-12-02, #749). When the scope is missing, this asks for it once more with
+ * `gh auth refresh` in the same folder, a second approval shown and opened as the first, and reads
+ * the token again.
+ */
 async function signedIn(
   sys: Sys,
   io: Output,
@@ -722,22 +739,23 @@ async function signedIn(
   results: Finding[],
   interrupted: () => boolean,
 ): Promise<number> {
-  const signIn = await sys.converse(
-    'gh',
-    ['auth', 'login', '-h', GITHUB_HOST, '-p', 'https', '--skip-ssh-key', '-w', '-s', scope, '--insecure-storage'],
-    { env },
-    signInLines(sys, (line) => io.out(`  ${line}`)),
-  );
+  const lines = signInLines(sys, (line) => io.out(`  ${line}`));
+  const signIn = await sys.converse('gh', ['auth', 'login', '-h', GITHUB_HOST, '-p', 'https', '--skip-ssh-key', '-w', '-s', scope, '--insecure-storage'], { env }, lines);
   if (interrupted()) throw new Interrupted();
   // Only a token in the throwaway folder counts: gh would otherwise read one from the keychain.
   if (signIn !== 0 || !holdsToken(sys, dir)) throw new Error('the GitHub sign-in in the browser did not finish, so nothing changed');
   const gh = ghIn(sys, env);
-  const me = gh.api('user', { include: true });
-  const login = (me.json as { login?: unknown } | null)?.login;
-  if (!me.ok || typeof login !== 'string') throw new Error(`GitHub did not accept the sign-in (${me.problem}), so nothing changed`);
-  // The token's scopes, in the header gh printed before the body: a JSON body has no line that starts so.
-  const granted = [...me.printed.matchAll(/^x-oauth-scopes:(.*)/gim)].flatMap((header) => (header[1] as string).split(',')).map((one) => one.trim());
-  if (!granted.includes(scope)) throw new Error(`the sign-in did not grant ${scope}, so nothing changed`);
+  let me = whoAmI(gh);
+  if (!me.granted.includes(scope)) {
+    io.out(`  GitHub left out ${scope}; approve once more to add it`);
+    // gh keeps the token's scopes and adds this one; -h lets it run with its output not a terminal, and
+    // --insecure-storage keeps the token in this folder: without it gh 2.105.0 saves it to the keychain.
+    const again = await sys.converse('gh', ['auth', 'refresh', '-h', GITHUB_HOST, '-s', scope, '--insecure-storage'], { env }, lines);
+    if (interrupted()) throw new Interrupted();
+    if (again === 0 && holdsToken(sys, dir)) me = whoAmI(gh);
+  }
+  if (!me.granted.includes(scope)) throw new Error(`the sign-in did not grant ${scope}, so nothing changed`);
+  const { login } = me;
   io.out(`  signed in as ${login}`);
   const notOwner = step.step === 'issue-types' ? (ownsOrg(gh, step.org) ? undefined : `${login} is not an owner of the organisation ${step.org}`) : notRepoOwner(gh, login, step.repo);
   if (notOwner) throw new Error(`${notOwner}; sign in to ${GITHUB_HOST} in the browser as the owner and run it again. Nothing changed`);
