@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { OWNER_TOKEN } from './fake-board.test.ts';
-import { FakeSys, HOME } from './fake.test.ts';
+import { FakeSys, HOME, diskWrites } from './fake.test.ts';
 import { asOwner, isOrganisation, ownerScopes, signInLines, signInOnce } from './owner-login.ts';
 
 /** The owner's own gh folder, holding a login the one-run sign-in must never read or change. */
@@ -30,8 +30,8 @@ describe('signInOnce', () => {
       gh.map((c) => [c.args, c.interactive]),
       [
         [['auth', 'login', '--web', '-h', 'github.com', '-p', 'ssh', '--skip-ssh-key', '--insecure-storage', '-s', 'project'], true],
-        [['auth', 'token', '-h', 'github.com'], undefined],
       ],
+      'the token is read from the folder, never with gh auth token, which reads the keychain first (#755)',
     );
     for (const call of gh) {
       assert.equal(call.env?.GH_CONFIG_DIR, dir);
@@ -50,6 +50,47 @@ describe('signInOnce', () => {
     const both = approving();
     await signInOnce(both, ['project', 'admin:org']);
     assert.deepEqual(both.calls[0]?.args.slice(-2), ['-s', 'project,admin:org']);
+  });
+
+  describe("when the keychain holds the owner's own gh login (#755)", () => {
+    const KEYCHAIN = 'gho_keychain';
+    /** A Mac where gh reads the owner's own keychain login before the folder's, and leaves the host's oauth_token out. */
+    function keychained(): FakeSys {
+      const sys = approving();
+      sys.ghKeychainToken = KEYCHAIN;
+      sys.acceptToken(KEYCHAIN, 'example-owner', { 'x-oauth-scopes': 'gist, read:org, repo, workflow' });
+      return sys;
+    }
+
+    it('takes the token the owner just approved, from the folder, not the keychain', async () => {
+      const sys = keychained();
+      assert.deepEqual(await signInOnce(sys, ['project']), { login: 'example-owner', token: OWNER_TOKEN, scopes: ['gist', 'project', 'read:org', 'repo'] });
+      assert.ok(!sys.calls.some((c) => c.args[1] === 'token'), 'gh auth token would hand over the keychain token');
+    });
+
+    it("pins it as the host's own oauth_token in the folder, so a gh run there uses it, and writes nowhere else", async () => {
+      const sys = keychained();
+      sys.ghRefreshToken = 'gho_refreshed';
+      sys.acceptToken('gho_refreshed', 'example-owner', { 'x-oauth-scopes': 'admin:org, gist, project, repo' });
+      sys.acceptToken(OWNER_TOKEN, 'example-owner', { 'x-oauth-scopes': 'gist, read:org, repo' });
+      let held = '';
+      const inner = sys.execOverride;
+      sys.execOverride = (call) => {
+        if (call.args[1] === 'refresh') held = sys.files.get(`${call.env?.GH_CONFIG_DIR}/hosts.yml`) ?? '';
+        return inner(call);
+      };
+      const writes = diskWrites(sys);
+      const signed = await signInOnce(sys, ['project', 'admin:org']);
+      assert.match(held, /^github\.com:\n {4}oauth_token: gho_owner\n {4}users:/, "gh's refresh reads the folder's token for the scopes it keeps");
+      assert.deepEqual(signed, { login: 'example-owner', token: 'gho_refreshed', scopes: ['admin:org', 'gist', 'project', 'repo'] });
+      const dir = sys.temps[0] as string;
+      assert.deepEqual(
+        writes.map((write) => write.path),
+        [dir, `${dir}/hosts.yml`, `${dir}/hosts.yml`],
+        'the folder, and the pin after each approval',
+      );
+      assert.equal(writes[2]?.data?.split('\n')[1], '    oauth_token: gho_refreshed');
+    });
   });
 
   it("shows the one-time code and the link from gh's sign-in, opens the link, and drops gh's notes on its setup", async () => {
@@ -82,10 +123,8 @@ describe('signInOnce', () => {
         gh.map((c) => [c.args, c.interactive]),
         [
           [['auth', 'login', '--web', '-h', 'github.com', '-p', 'ssh', '--skip-ssh-key', '--insecure-storage', '-s', 'project,admin:org'], true],
-          [['auth', 'token', '-h', 'github.com'], undefined],
           // --insecure-storage: without it gh writes the token to the owner's keychain, which no GH_CONFIG_DIR scopes (#751).
           [['auth', 'refresh', '-h', 'github.com', '-s', 'project,admin:org', '--insecure-storage'], true],
-          [['auth', 'token', '-h', 'github.com'], undefined],
         ],
       );
       for (const call of gh) assert.deepEqual([call.env?.GH_CONFIG_DIR, call.env?.GH_TOKEN], [dir, undefined]);
@@ -115,9 +154,9 @@ describe('signInOnce', () => {
       const signed = await signInOnce(sys, ['project', 'admin:org']);
       assert.deepEqual(signed, { login: 'example-owner', token: OWNER_TOKEN, scopes: ['gist', 'read:org', 'repo', 'workflow'] });
       assert.deepEqual(asOwner(signed, 'example-owner', ['project', 'admin:org']), { problem: 'the GitHub sign-in did not grant project, admin:org' });
-      assert.deepEqual(
-        sys.calls.filter((c) => c.command === 'gh').map((c) => c.args[1]),
-        ['login', 'token', 'refresh'],
+      assert.equal(
+        sys.requests.filter((request) => request.url.endsWith('/user')).length,
+        1,
         'a second approval that did not finish has no token to read',
       );
       assert.deepEqual(sys.removed, sys.temps);
@@ -149,8 +188,13 @@ describe('signInOnce', () => {
 
   for (const [name, change, problem] of [
     [
-      'gh failing as it prints a token',
-      (sys: FakeSys) => (sys.execOverride = (call) => (call.args[1] === 'token' ? { code: 1, stdout: 'gho_half\n', stderr: '' } : undefined)),
+      'gh leaving two different tokens in the folder',
+      (sys: FakeSys) =>
+        (sys.execOverride = (call) => {
+          if (call.args[1] !== 'login') return undefined;
+          sys.files.set(`${call.env?.GH_CONFIG_DIR}/hosts.yml`, 'github.com:\n    users:\n        example-owner:\n            oauth_token: gho_one\n    oauth_token: gho_two\n');
+          return { code: 0, stdout: '', stderr: '' };
+        }),
       'gh did not hand over the token from the sign-in',
     ],
     [
@@ -171,8 +215,28 @@ describe('signInOnce', () => {
   for (const [name, change, problem] of [
     ['the owner turning the sign-in down', (sys: FakeSys) => (sys.ghToken = undefined), 'the GitHub sign-in in the browser did not finish'],
     [
-      'gh handing over no token',
-      (sys: FakeSys) => (sys.execOverride = (call) => (call.args[1] === 'token' ? { code: 0, stdout: '\n', stderr: '' } : undefined)),
+      'gh leaving no token in the folder',
+      (sys: FakeSys) =>
+        (sys.execOverride = (call) => {
+          if (call.args[1] !== 'login') return undefined;
+          sys.files.set(`${call.env?.GH_CONFIG_DIR}/hosts.yml`, 'github.com:\n    users:\n        example-owner:\n    user: example-owner\n');
+          return { code: 0, stdout: '', stderr: '' };
+        }),
+      'gh did not hand over the token from the sign-in',
+    ],
+    [
+      'gh leaving no folder config at all',
+      (sys: FakeSys) => (sys.execOverride = (call) => (call.args[1] === 'login' ? { code: 0, stdout: '', stderr: '' } : undefined)),
+      'gh did not hand over the token from the sign-in',
+    ],
+    [
+      "gh writing the token where the host's line cannot be pinned",
+      (sys: FakeSys) =>
+        (sys.execOverride = (call) => {
+          if (call.args[1] !== 'login') return undefined;
+          sys.files.set(`${call.env?.GH_CONFIG_DIR}/hosts.yml`, 'hosts:\n  github.com:\n      users:\n          example-owner:\n              oauth_token: gho_owner\n');
+          return { code: 0, stdout: '', stderr: '' };
+        }),
       'gh did not hand over the token from the sign-in',
     ],
     ['GitHub refusing the token', (sys: FakeSys) => (sys.ghToken = 'gho_unknown'), 'GitHub did not accept the token from the sign-in (HTTP 401)'],

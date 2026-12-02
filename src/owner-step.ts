@@ -7,7 +7,7 @@ import type { Finding } from './layout.ts';
 import { CLI, PRODUCT } from './names.ts';
 import { workflowPins } from './onboard.ts';
 import { WORKFLOW_PATH } from './onboard-pull.ts';
-import { signInLines } from './owner-login.ts';
+import { pinFolderToken, signInLines } from './owner-login.ts';
 import { agentSession } from './push-identity.ts';
 import type { Output, Sys } from './types.ts';
 
@@ -724,10 +724,11 @@ export async function ownerStep(sys: Sys, io: Output, args: readonly string[]): 
 /**
  * The step from the sign-in on, each result in `results`; throws when it stops before any change.
  *
- * GitHub can hand back a token without the scope gh asked for, keeping an earlier grant's instead
- * (seen 2026-12-02, #749). When the scope is missing, this asks for it once more with
- * `gh auth refresh` in the same folder, a second approval shown and opened as the first, and reads
- * the token again.
+ * After each approval the folder's own token is pinned as the host's `oauth_token` there
+ * (`pinFolderToken`), so every gh call in the folder uses it: gh reads that line before the
+ * keychain, where the owner's own gh login would otherwise stand in for it (#755). When the scope
+ * is still missing, this asks for it once more with `gh auth refresh` in the same folder, a second
+ * approval shown and opened as the first, and reads the token again (#749).
  */
 async function signedIn(
   sys: Sys,
@@ -742,8 +743,8 @@ async function signedIn(
   const lines = signInLines(sys, (line) => io.out(`  ${line}`));
   const signIn = await sys.converse('gh', ['auth', 'login', '-h', GITHUB_HOST, '-p', 'https', '--skip-ssh-key', '-w', '-s', scope, '--insecure-storage'], { env }, lines);
   if (interrupted()) throw new Interrupted();
-  // Only a token in the throwaway folder counts: gh would otherwise read one from the keychain.
-  if (signIn !== 0 || !holdsToken(sys, dir)) throw new Error('the GitHub sign-in in the browser did not finish, so nothing changed');
+  // Only a token in the throwaway folder counts, pinned there: gh would otherwise read one from the keychain.
+  if (signIn !== 0 || !pinFolderToken(sys, dir)) throw new Error('the GitHub sign-in in the browser did not finish, so nothing changed');
   const gh = ghIn(sys, env);
   let me = whoAmI(gh);
   if (!me.granted.includes(scope)) {
@@ -752,7 +753,7 @@ async function signedIn(
     // --insecure-storage keeps the token in this folder: without it gh 2.105.0 saves it to the keychain.
     const again = await sys.converse('gh', ['auth', 'refresh', '-h', GITHUB_HOST, '-s', scope, '--insecure-storage'], { env }, lines);
     if (interrupted()) throw new Interrupted();
-    if (again === 0 && holdsToken(sys, dir)) me = whoAmI(gh);
+    if (again === 0 && pinFolderToken(sys, dir)) me = whoAmI(gh);
   }
   if (!me.granted.includes(scope)) throw new Error(`the sign-in did not grant ${scope}, so nothing changed`);
   const { login } = me;
