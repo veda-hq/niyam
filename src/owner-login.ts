@@ -73,12 +73,15 @@ export function signInLines(sys: Sys, show: (line: string) => void): (raw: strin
  * notes about its own setup are dropped, and any other line, its errors
  * included, is shown as gh wrote it.
  *
- * GitHub can hand back a token without scopes gh asked for, keeping an
- * earlier grant's instead (seen 2026-12-02, #744). When a scope the run
- * needs is missing, this asks for it once more with `gh auth refresh` in the
- * same folder, a second approval shown and opened as the first, and reads
- * the token again. When that one does not finish, the first token stands,
- * and the caller names what it lacks.
+ * The token is read from the folder's own `hosts.yml` (`folderToken`), never
+ * through `gh auth token`: gh resolves a user's token from the keychain
+ * first, whatever GH_CONFIG_DIR says, so the owner's own gh login would
+ * stand in for the one just approved (#755).
+ *
+ * When a scope the run needs is still missing, this asks for it once more
+ * with `gh auth refresh` in the same folder, a second approval shown and
+ * opened as the first, and reads the token again (#744). When that one does
+ * not finish, the first token stands, and the caller names what it lacks.
  */
 export async function signInOnce(sys: Sys, scopes: readonly string[], show: (line: string) => void = () => {}): Promise<OwnerToken | { problem: string }> {
   const dir = sys.tempDir();
@@ -99,7 +102,7 @@ export async function signInOnce(sys: Sys, scopes: readonly string[], show: (lin
     const args = ['auth', 'login', '--web', '-h', GITHUB_HOST, '-p', 'ssh', '--skip-ssh-key', '--insecure-storage'];
     const code = await sys.converse('gh', [...args, ...(scopes.length > 0 ? ['-s', scopes.join(',')] : [])], { env }, lines);
     if (code !== 0) return { problem: 'the GitHub sign-in in the browser did not finish' };
-    const signed = await signedIn(sys, env);
+    const signed = await signedIn(sys, dir);
     if ('problem' in signed) return signed;
     const missing = scopes.filter((scope) => !signed.scopes.includes(scope));
     if (missing.length === 0) return signed;
@@ -107,17 +110,51 @@ export async function signInOnce(sys: Sys, scopes: readonly string[], show: (lin
     // gh keeps the token's scopes and adds these; -h lets it run with its output not a terminal.
     // --insecure-storage keeps the token in this folder: without it gh writes it to the owner's keychain (#751).
     const again = await sys.converse('gh', ['auth', 'refresh', '-h', GITHUB_HOST, '-s', missing.join(','), '--insecure-storage'], { env }, lines);
-    return again === 0 ? await signedIn(sys, env) : signed;
+    return again === 0 ? await signedIn(sys, dir) : signed;
   } finally {
     sys.remove(dir);
   }
 }
 
-/** The token gh holds in `env`'s folder, the login GitHub knows it as and its scopes, else why not. */
-async function signedIn(sys: Sys, env: Record<string, string | undefined>): Promise<OwnerToken | { problem: string }> {
-  const read = sys.exec('gh', ['auth', 'token', '-h', GITHUB_HOST], { env });
-  const token = read.stdout.trim();
-  if (read.code !== 0 || !token) return { problem: 'gh did not hand over the token from the sign-in' };
+/**
+ * The token gh wrote to `dir`'s `hosts.yml` with --insecure-storage, or
+ * undefined when it holds none or more than one. gh 2.105.0 writes it under
+ * the user (`users: <login>: oauth_token:`), and copies it to the host's own
+ * `oauth_token:` only when the keychain holds no token for that user; any
+ * token there is the same one.
+ */
+export function folderToken(sys: Sys, dir: string): string | undefined {
+  const hosts = `${dir}/hosts.yml`;
+  if (!sys.exists(hosts)) return undefined;
+  const tokens = new Set([...sys.read(hosts).matchAll(/^\s*oauth_token:\s*(\S+)\s*$/gm)].map((found) => found[1] as string));
+  return tokens.size === 1 ? [...tokens][0] : undefined;
+}
+
+/**
+ * `folderToken`, also written as the host's own `oauth_token:` in `dir`'s
+ * `hosts.yml` when gh left it out, so every gh run in the folder uses it:
+ * gh reads that line before the keychain (go-gh's `TokenFromEnvOrConfig`),
+ * and gh leaves it out when the keychain holds the owner's own login (#755).
+ * Undefined when the folder holds no single token, or the line cannot be
+ * written under the host's own line.
+ */
+export function pinFolderToken(sys: Sys, dir: string): string | undefined {
+  const token = folderToken(sys, dir);
+  if (!token) return undefined;
+  const hosts = `${dir}/hosts.yml`;
+  const held = sys.read(hosts);
+  if (/^ {4}oauth_token:/m.test(held)) return token;
+  // gh's hosts.yml opens with the host's own line.
+  const pinned = held.replace(`${GITHUB_HOST}:\n`, `${GITHUB_HOST}:\n    oauth_token: ${token}\n`);
+  if (!pinned.startsWith(`${GITHUB_HOST}:\n    oauth_token: `)) return undefined;
+  sys.write(hosts, pinned, 0o600);
+  return token;
+}
+
+/** The token in `dir`, pinned there, the login GitHub knows it as and its scopes, else why not. */
+async function signedIn(sys: Sys, dir: string): Promise<OwnerToken | { problem: string }> {
+  const token = pinFolderToken(sys, dir);
+  if (!token) return { problem: 'gh did not hand over the token from the sign-in' };
   const me = await sys.http(`${API}/user`, { token });
   const login = (me.json as { login?: unknown } | null)?.login;
   if (me.status !== 200 || typeof login !== 'string') return { problem: `GitHub did not accept the token from the sign-in (HTTP ${me.status})` };

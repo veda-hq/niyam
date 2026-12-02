@@ -232,6 +232,25 @@ describe('owner-step', () => {
     noLeak(sys, out, err);
   });
 
+  it("pins the folder's own token for every gh call when the keychain holds the owner's own login (#755)", async () => {
+    const all = Object.fromEntries(ISSUE_TYPES.map((type) => [type.name, true]));
+    const { sys, api } = world({ 'GET user/memberships/orgs/veda-hq': ADMIN, 'GET orgs/veda-hq/issue-types': types(all) });
+    sys.ghKeychainToken = 'gho_keychain';
+    const held: string[] = [];
+    const inner = sys.execOverride;
+    sys.execOverride = (call) => {
+      if (call.args[0] === 'api') held.push(sys.files.get(`${DIR}/hosts.yml`) ?? '');
+      return inner(call);
+    };
+    const { io, out, err } = capture();
+    assert.equal(await ownerStep(sys, io, ['issue-types', 'veda-hq']), 0, out.join('\n'));
+    assert.equal(held.length, api.length);
+    // gh reads the host's own oauth_token before the keychain (go-gh's TokenFromEnvOrConfig).
+    for (const hosts of held) assert.match(hosts, new RegExp(`^github\\.com:\\n {4}oauth_token: ${SECRET}\\n`));
+    noLeak(sys, out, err);
+    cleaned(sys, out);
+  });
+
   it('changes nothing when the organisation has every type, nor before the yes, nor after a no', async () => {
     const all = Object.fromEntries(ISSUE_TYPES.map((type) => [type.name, true]));
     const { sys, api } = world({ 'GET user/memberships/orgs/veda-hq': ADMIN, 'GET orgs/veda-hq/issue-types': types(all) });

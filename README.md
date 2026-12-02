@@ -548,10 +548,11 @@ on any platform without a token store, `niyam env` prints the lock alone.
    shows it Verified by the agent (asking again when the network or GitHub
    fails for a moment), and deletes the branch. The steps that act as you
    (giving the agent access, the board, the `FIGMA_LIBRARY` secret) share one browser approval, for
-   that run only. When GitHub's token from it leaves out a scope the run
-   asked for (GitHub can keep an earlier grant's scopes instead), `onboard`
-   asks for the missing ones once more, a second approval, with
-   `gh auth refresh` in the same throwaway folder. The files git tracks in your checkout are never changed: once every step has run,
+   that run only. The token is read from that throwaway gh folder's own
+   `hosts.yml`, never through `gh auth token`, which reads your own gh
+   login in the macOS keychain first. When the token lacks a scope the run
+   asked for, `onboard` asks for the missing ones once more, a second
+   approval, with `gh auth refresh` in the same folder. The files git tracks in your checkout are never changed: once every step has run,
    `onboard` commits the files it changes as the agent, signed, on the
    branch `niyam/onboard` from the default branch's tip, in a
    temporary repository it deletes afterwards, pushes it as the agent and
@@ -1970,8 +1971,10 @@ git's global config pointed inside the folder. It then signs in with one
 browser approval of gh's device code: `gh auth login -h github.com -p https
 --skip-ssh-key -w -s <scope> --insecure-storage`. The scope is `admin:org`
 for issue types and `repo` for the others; gh always adds `repo`, `read:org`
-and `gist`. When GitHub's token leaves the scope out (GitHub can keep an
-earlier grant's scopes instead), it asks for it once more, a second
+and `gist`. It then writes the folder's own token as the host's
+`oauth_token` in the folder's `hosts.yml`, which gh reads before the
+keychain, so your own gh login there never stands in for it. When the
+token lacks the scope, it asks for it once more, a second
 approval, with `gh auth refresh -h github.com -s <scope> --insecure-storage`
 in the same folder, and stops, changing nothing, when that one does not
 finish or still lacks it. The token stays in that folder: never in the keychain, the

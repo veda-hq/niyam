@@ -2831,3 +2831,32 @@
   throwaway folder. The refresh now passes `--insecure-storage`, as the
   first sign-in does, so the token stays in the folder and goes with it.
   Found by the owner-step session (#749), whose own refresh passes it.
+- **2026-12-03 — Record: sign-ins read their token from the throwaway
+  folder, never the keychain (State #755 of P-35); corrects #744 and
+  #749.** `niyam onboard` (v0.8.6) in a client stopped with "GitHub did
+  not accept the token from the sign-in (HTTP 401)". Right after a fresh
+  `--insecure-storage` sign-in in a throwaway `GH_CONFIG_DIR`, `gh auth
+  status` said "Failed to log in … (keyring) – The token in keyring is
+  invalid". gh 2.105.0 resolves a user's token from the keychain first
+  (`TokenForUser` and `setActiveCredential`, `internal/config/config.go` at
+  v2.105.0, read 2026-12-03). The keychain is not scoped by
+  `GH_CONFIG_DIR`, and `--insecure-storage` only decides where gh writes.
+  So with the owner's own gh login in the keychain, `gh auth token` and
+  `gh api` in the folder used it, not the token just approved.
+  - The two records above misread this. GitHub never left a scope out: the
+    "narrowed" `gist, read:org, repo, workflow` was the owner's own
+    keychain token, and 0.8.5's refresh "worked" because it saved the new
+    token to the keychain (#751). The refresh stays, for a token that
+    really lacks a scope, and now reads the right one.
+  - `signInOnce` reads the token from the folder's `hosts.yml`
+    (`folderToken`: the one `oauth_token` gh wrote there; none, or two
+    different ones, stops the run). Both sign-ins then write it as the
+    host's own `oauth_token` in that file (`pinFolderToken`), which gh reads
+    before the keychain (go-gh's `TokenFromEnvOrConfig`), so `owner-step`'s
+    `gh api` calls and either refresh use it. The token stays out of every
+    command's arguments and environment, as before.
+  - Rejected: `GH_TOKEN` for owner-step's gh calls. It works, but puts the
+    token in each command's environment, which owner-step's tests forbid.
+  - Not fixed here: gh's own login still copies the owner's keychain token
+    into the keychain's unnamed active entry (`setActiveCredential`), and
+    no flag stops that.

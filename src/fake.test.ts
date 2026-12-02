@@ -139,6 +139,8 @@ export class FakeSys implements Sys {
   ghToken: string | undefined;
   /** The token the owner's second approval gives `gh auth refresh`; undefined when the owner turns it down. */
   ghRefreshToken: string | undefined;
+  /** The owner's own gh login in the macOS keychain, which gh reads before any GH_CONFIG_DIR's token; undefined: none. */
+  ghKeychainToken: string | undefined;
   /**
    * The default branch's tip, by path in the repository; undefined: what this
    * checkout has, as when it is up to date.
@@ -293,19 +295,24 @@ export class FakeSys implements Sys {
     }
     // gh keeps its login in GH_CONFIG_DIR; the owner's own folder, ~/.config/gh, holds none.
     const ghHosts = `${options.env?.GH_CONFIG_DIR ?? `${HOME}/.config/gh`}/hosts.yml`;
+    // As gh 2.105.0 writes hosts.yml with --insecure-storage: the token under the user, and copied to the host's own
+    // oauth_token only when the keychain holds none for that user.
+    const hostsFile = (token: string): string =>
+      `github.com:\n    users:\n        example-owner:\n            oauth_token: ${token}\n    git_protocol: ssh\n${this.ghKeychainToken ? '' : `    oauth_token: ${token}\n`}    user: example-owner\n`;
     if (command === 'gh' && args.slice(0, 2).join(' ') === 'auth login') {
       if (!this.ghToken) return fail('authentication cancelled');
-      this.files.set(ghHosts, `github.com:\n    oauth_token: ${this.ghToken}\n`);
+      this.files.set(ghHosts, hostsFile(this.ghToken));
       return ok();
     }
     if (command === 'gh' && args.slice(0, 2).join(' ') === 'auth refresh') {
       if (!this.files.has(ghHosts)) return fail('not logged in to any hosts');
       if (!this.ghRefreshToken) return fail('authentication cancelled');
-      this.files.set(ghHosts, `github.com:\n    oauth_token: ${this.ghRefreshToken}\n`);
+      this.files.set(ghHosts, hostsFile(this.ghRefreshToken));
       return ok();
     }
     if (command === 'gh' && args.slice(0, 2).join(' ') === 'auth token') {
-      const token = /oauth_token: (\S+)/.exec(this.files.get(ghHosts) ?? '')?.[1];
+      // gh reads the keychain first, whatever GH_CONFIG_DIR says (#755).
+      const token = this.ghKeychainToken ?? /oauth_token: (\S+)/.exec(this.files.get(ghHosts) ?? '')?.[1];
       return token ? ok(`${token}\n`) : fail('no oauth token found for github.com');
     }
     if (command === '/usr/bin/security' && args[0] === 'find-internet-password') return this.gitPassword ? ok() : fail('not found');
