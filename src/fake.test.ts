@@ -137,6 +137,8 @@ export class FakeSys implements Sys {
   gitPassword = false;
   /** The token the owner's browser approval gives `gh auth login`; undefined when the owner turns it down. */
   ghToken: string | undefined;
+  /** The token the owner's second approval gives `gh auth refresh`; undefined when the owner turns it down. */
+  ghRefreshToken: string | undefined;
   /**
    * The default branch's tip, by path in the repository; undefined: what this
    * checkout has, as when it is up to date.
@@ -294,6 +296,12 @@ export class FakeSys implements Sys {
     if (command === 'gh' && args.slice(0, 2).join(' ') === 'auth login') {
       if (!this.ghToken) return fail('authentication cancelled');
       this.files.set(ghHosts, `github.com:\n    oauth_token: ${this.ghToken}\n`);
+      return ok();
+    }
+    if (command === 'gh' && args.slice(0, 2).join(' ') === 'auth refresh') {
+      if (!this.files.has(ghHosts)) return fail('not logged in to any hosts');
+      if (!this.ghRefreshToken) return fail('authentication cancelled');
+      this.files.set(ghHosts, `github.com:\n    oauth_token: ${this.ghRefreshToken}\n`);
       return ok();
     }
     if (command === 'gh' && args.slice(0, 2).join(' ') === 'auth token') {
@@ -547,6 +555,7 @@ export class FakeSys implements Sys {
   ): Promise<number> {
     const result = this.exec(command, args, { ...options, interactive: true });
     if (command === 'gh' && args[1] === 'login') for (const text of [...this.ghSignInLines, ...(result.code === 0 ? this.ghSignedInLines : [])]) line(text);
+    if (command === 'gh' && args[1] === 'refresh') for (const text of [...this.ghSignInLines, ...(result.code === 0 ? ['✓ Authentication complete.'] : [])]) line(text);
     for (const output of [result.stdout, result.stderr]) for (const text of output.split('\n').filter(Boolean)) line(text);
     return Promise.resolve(result.code);
   }

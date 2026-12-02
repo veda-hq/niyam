@@ -60,6 +60,84 @@ describe('signInOnce', () => {
     assert.deepEqual(sys.opened, ['https://github.com/login/device']);
   });
 
+  describe('when GitHub leaves out a scope gh asked for (#744)', () => {
+    const REFRESHED = 'gho_refreshed';
+    /** A Mac where GitHub's first token keeps an earlier grant's scopes, and a second approval adds the rest. */
+    function narrowing(refreshed = 'admin:org, gist, project, repo'): FakeSys {
+      const sys = approving();
+      sys.acceptToken(OWNER_TOKEN, 'example-owner', { 'x-oauth-scopes': 'gist, read:org, repo, workflow' });
+      sys.ghRefreshToken = REFRESHED;
+      sys.acceptToken(REFRESHED, 'example-owner', { 'x-oauth-scopes': refreshed });
+      return sys;
+    }
+
+    it('asks for the missing scopes alone with gh auth refresh in the same folder, and reads the token again', async () => {
+      const sys = narrowing();
+      const shown: string[] = [];
+      const signed = await signInOnce(sys, ['project', 'admin:org'], (line) => shown.push(line));
+      assert.deepEqual(signed, { login: 'example-owner', token: REFRESHED, scopes: ['admin:org', 'gist', 'project', 'repo'] });
+      const dir = sys.temps[0] as string;
+      const gh = sys.calls.filter((c) => c.command === 'gh');
+      assert.deepEqual(
+        gh.map((c) => [c.args, c.interactive]),
+        [
+          [['auth', 'login', '--web', '-h', 'github.com', '-p', 'ssh', '--skip-ssh-key', '--insecure-storage', '-s', 'project,admin:org'], true],
+          [['auth', 'token', '-h', 'github.com'], undefined],
+          [['auth', 'refresh', '-h', 'github.com', '-s', 'project,admin:org'], true],
+          [['auth', 'token', '-h', 'github.com'], undefined],
+        ],
+      );
+      for (const call of gh) assert.deepEqual([call.env?.GH_CONFIG_DIR, call.env?.GH_TOKEN], [dir, undefined]);
+      assert.deepEqual(shown, [
+        'one-time code 1881-F156 (copied)',
+        'approve it at https://github.com/login/device',
+        'GitHub left out project, admin:org; approve once more to add them',
+        'one-time code 1881-F156 (copied)',
+        'approve it at https://github.com/login/device',
+      ]);
+      assert.deepEqual(sys.opened, ['https://github.com/login/device', 'https://github.com/login/device']);
+      assert.deepEqual(sys.removed, [dir]);
+      assert.equal(sys.files.get(OWN_HOSTS), OWN);
+      assert.equal(asOwner(signed, 'example-owner', ['project', 'admin:org']), REFRESHED);
+    });
+
+    it('asks again only for the scopes that are missing', async () => {
+      const sys = narrowing();
+      sys.acceptToken(OWNER_TOKEN, 'example-owner', { 'x-oauth-scopes': 'gist, project, read:org, repo' });
+      await signInOnce(sys, ['project', 'admin:org']);
+      assert.deepEqual(sys.calls.find((c) => c.args[1] === 'refresh')?.args, ['auth', 'refresh', '-h', 'github.com', '-s', 'admin:org']);
+    });
+
+    it('keeps the first token when the second approval does not finish, so the caller names what it lacks', async () => {
+      const sys = narrowing();
+      sys.ghRefreshToken = undefined;
+      const signed = await signInOnce(sys, ['project', 'admin:org']);
+      assert.deepEqual(signed, { login: 'example-owner', token: OWNER_TOKEN, scopes: ['gist', 'read:org', 'repo', 'workflow'] });
+      assert.deepEqual(asOwner(signed, 'example-owner', ['project', 'admin:org']), { problem: 'the GitHub sign-in did not grant project, admin:org' });
+      assert.deepEqual(
+        sys.calls.filter((c) => c.command === 'gh').map((c) => c.args[1]),
+        ['login', 'token', 'refresh'],
+        'a second approval that did not finish has no token to read',
+      );
+      assert.deepEqual(sys.removed, sys.temps);
+    });
+
+    it('hands back what the second approval granted, still short when GitHub left a scope out again', async () => {
+      const sys = narrowing('gist, project, repo');
+      const signed = await signInOnce(sys, ['project', 'admin:org']);
+      assert.deepEqual(signed, { login: 'example-owner', token: REFRESHED, scopes: ['gist', 'project', 'repo'] });
+      assert.deepEqual(asOwner(signed, 'example-owner', ['project', 'admin:org']), { problem: 'the GitHub sign-in did not grant admin:org' });
+      assert.equal(sys.calls.filter((c) => c.args[1] === 'refresh').length, 1, 'it asks once more, not again and again');
+    });
+
+    it('says why when GitHub will not take the token from the second approval', async () => {
+      const sys = narrowing();
+      sys.ghRefreshToken = 'gho_unknown';
+      assert.deepEqual(await signInOnce(sys, ['project', 'admin:org']), { problem: 'GitHub did not accept the token from the sign-in (HTTP 401)' });
+      assert.deepEqual(sys.removed, sys.temps);
+    });
+  });
+
   it('takes a sign-in GitHub names no scopes for as having none', async () => {
     const sys = approving();
     sys.http = () => Promise.resolve({ status: 200, json: { login: 'example-owner' } });
