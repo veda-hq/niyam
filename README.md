@@ -1351,7 +1351,8 @@ a Figma frame (`figma.com/design/...?node-id=...`) that holds at least one
 component published by that library and is not a captured image (an image
 covering half the frame or more). Frames are for Experience work: a slice
 whose parent Work item names any other kind in a `Kind:` line (`**Kind:** Process.`,
-or plain `Kind: Process`) passes without a Figma call; one whose Work item
+or plain `Kind: Process`, either one also as a list item, `- **Kind:** Process.`)
+passes without a Figma call; one whose Work item
 names no kind, or whose parent is not a Work item, is checked. Without `FIGMA_TOKEN`, or without a
 library (from `FIGMA_LIBRARY`, or an older committed key, below), the job says
 the check is off and passes. The library key is a secret, not a committed setting,

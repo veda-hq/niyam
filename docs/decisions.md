@@ -2777,3 +2777,19 @@
     patch as in the onboard, and the fourth file was not in it.
   - It fails closed: N's file list shorter than its `changed_files` holds
     no exemption.
+- **2026-12-02 — Record: the design check reads a bulleted `Kind:` line
+  (State #740 of P-08, reported in athya-hq/athya_mono#4333).** A client's
+  Work item wrote `- **Kind:** Contract`; `KIND_LINE` allowed no list
+  marker, so the Work item read as kindless and its non-UI slice was asked
+  for Figma frames.
+  - `KIND_LINE` takes an optional `-`, `*` or `+` marker before the bold or
+    plain `Kind:`, followed by at least one space, as a list item has. The
+    space keeps the first `*` of `**Kind:**` from reading as a marker, and
+    `-**Kind:**` still names no kind.
+  - Still fails closed: a line with other text before the marker, or one
+    that mentions `Kind:` mid-sentence, names no kind, so its slice is
+    checked.
+  - Checked the other readers: the Decision parser in `src/decisions.ts`
+    reads Decision issues, not Work items, plain and whole-line by the
+    2026-11-06 record, and the same reader feeds `Check:`, which runs a
+    command; it stays as it is. No other niyam code reads a `Kind:` line.
