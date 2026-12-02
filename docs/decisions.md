@@ -2758,3 +2758,22 @@
     backticked comma lists.
   - Not caught: negation prose in a section that does not open with "none"
     ("no `.github/`, …") still names what it mentions.
+- **2026-12-02 — Record: in a batched Mergify draft, an onboard or
+  Dependabot exemption is its own pull request's (Work item #468, slice
+  #736, bug #734).** Guard judged the draft as each tested pull request but
+  decided the exemption on the draft's diff, which holds every batched pull
+  request's files, so one other file anywhere in the batch took it away. A
+  client's onboard passed Guard alone, failed it batched with a one-file
+  workflow change, and was dequeued.
+  - Judged as N, the draft gets N's exemption decided on N's own diff
+    (`/pulls/N/files`), by the rules N is judged by on its own. It is read
+    only when N's title is an onboard's or its author Dependabot, so a draft
+    testing other pull requests costs no more reads.
+  - It covers only the draft's files N changes the same way: the same path,
+    the same status, and the same removed and added lines (`changeRuns`, not
+    the raw patch, whose hunk headers and context move with the base). A
+    file only another pull request changes, or that it changes too, stays
+    judged. In the client's draft the onboard's three pin files had the same
+    patch as in the onboard, and the fourth file was not in it.
+  - It fails closed: N's file list shorter than its `changed_files` holds
+    no exemption.

@@ -696,26 +696,35 @@ async function judgeAs(gh, repo, pr, pull, as, owners, ownPaths, branch, unjudge
     return [{ message: `GitHub listed ${files.length} of this pull request's ${pull.changed_files} changed files, so the guard cannot see every change. Split it into pull requests of fewer files.` }];
   }
   const runsOf = new Map(files.map((file) => [file, changeRuns(file.patch)]));
-  const mechanical = (test) => files.every((file) => file.status === 'modified' && runsOf.get(file) && test(runsOf.get(file)));
   // No title reads as the word undefined, which is no onboard's.
   const onboard = ONBOARD_TITLE.exec(String(as.title))?.[1];
+  const dependabot = as.user?.login === DEPENDABOT;
   // Whether niyam's tag `ref` is on niyam's main, read once a run however many files name it.
   const tags = new Map();
   const released = (ref) => {
     if (!tags.has(ref)) tags.set(ref, tagOnMain(gh, NIYAM, ref));
     return tags.get(ref);
   };
-  let exempt = false;
-  if (as.user?.login === DEPENDABOT && mechanical(onlyShaMoves)) exempt = true;
-  else {
-    // Onboard's release, or the word undefined for any other title: no version moves to it, so nothing is exempt.
-    const to = String(onboard);
-    if (mechanical((runs) => versionMoves(runs, to) >= 0)) {
+  /** The files of this diff the judged pull request's onboard or Dependabot exemption covers. */
+  let exempt = new Set();
+  if (dependabot || onboard) {
+    // The exemption is the judged pull request's own, decided on its own diff. On Mergify's draft that is the tested
+    // pull request's, not the draft's, which holds every batched pull request's files (#736). It is read only here,
+    // where it could hold, so a draft testing any other pull request costs no more reads.
+    const own = as === pull ? files : await every(gh, `/repos/${repo}/pulls/${as.number}/files`);
+    // A list GitHub cuts short holds no exemption: the files it leaves out could change anything.
+    const mechanical = (test) => own.length === as.changed_files && own.every((file) => file.status === 'modified' && changeRuns(file.patch) && test(changeRuns(file.patch)));
+    let holds = false;
+    if (dependabot) holds = mechanical(onlyShaMoves);
+    else if (mechanical((runs) => versionMoves(runs, onboard) >= 0)) {
       // The version must move somewhere, so a PR that only swaps sha256s is no onboard change.
-      const moved = files.reduce((total, file) => total + versionMoves(runsOf.get(file), to), 0);
+      const moved = own.reduce((total, file) => total + versionMoves(changeRuns(file.patch), onboard), 0);
       // The release is niyam's, so its tag is read there, whichever repository onboarded.
-      exempt = moved > 0 && (await released(`v${onboard}`));
+      holds = moved > 0 && (await released(`v${onboard}`));
     }
+    // It covers only the files the judged pull request changes the same way here: the same path and status, and the
+    // same lines removed and added. Another batched pull request's files, or its change to the same file, stay judged.
+    if (holds) exempt = new Set(files.filter((file) => own.some((one) => one.filename === file.filename && one.status === file.status && JSON.stringify(changeRuns(one.patch)) === JSON.stringify(runsOf.get(file)))));
   }
 
   /** Each file that needs naming, with why. */
@@ -737,7 +746,7 @@ async function judgeAs(gh, repo, pr, pull, as, owners, ownPaths, branch, unjudge
     const paths = [...new Set([file.previous_filename, file.filename].filter(Boolean))];
     // A guard file: package.json for its scripts alone.
     for (const path of paths) {
-      if (!isGuardFile(path, ownPaths) || exempt) continue;
+      if (!isGuardFile(path, ownPaths) || exempt.has(file)) continue;
       if (path === 'package.json') {
         const after = file.status === 'removed' || path !== file.filename ? undefined : await textAt(gh, repo, path, pull.head.sha);
         if (scriptsOf(await textAt(gh, repo, path, await base())) === scriptsOf(after)) continue;
