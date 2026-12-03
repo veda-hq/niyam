@@ -75,7 +75,7 @@ export async function approval(
   args: readonly string[],
   env: Record<string, string | undefined>,
   show: (line: string) => void,
-  stopped: () => boolean = () => false,
+  stopped?: () => boolean,
 ): Promise<number> {
   const lines = signInLines(sys, show);
   let asked = false;
@@ -88,7 +88,7 @@ export async function approval(
   if (asked || !failed) return code;
   show('GitHub could not start the sign-in; trying once more');
   await sys.sleep(REQUEST_AGAIN_MS);
-  return stopped() ? code : sys.converse('gh', args, { env }, lines);
+  return stopped?.() ? code : sys.converse('gh', args, { env }, lines);
 }
 
 /**
