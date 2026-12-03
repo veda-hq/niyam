@@ -391,6 +391,58 @@ describe('reading a change', () => {
     assert.deepEqual(testChange([{ removed: [], added: ["test('a', { skip : true }, () => {"] }]), { fewer: false, skipped: true });
   });
 
+  test('a skip in a comment counts for nothing, and one that could be code counts (#760)', () => {
+    const skipped = (added, removed = '') => testChange([{ removed: [removed], added: [added] }]).skipped;
+    for (const comment of [
+      '// Black in its first channel only: drawn, so it differs from black.',
+      '  // todo: and/or skip: one, see test.only',
+      'const channel = 1; // the first only: drawn',
+    ]) {
+      assert.equal(skipped(comment), false, comment);
+    }
+    for (const code of [
+      // Plain code, with a comment after it or not.
+      'test.skip(name, run)',
+      'it.only(name, run)',
+      't.todo(name)',
+      'const run = test.only',
+      'const options = { skip: true }',
+      'const options = { todo: true }',
+      'test.skip(name, run); // not drawn yet',
+      'skip: true, // not drawn yet',
+      // After a string holding `//`, or a regular expression.
+      "get('https://example.com'); test.skip(name, run)",
+      'get("https://example.com"); test.skip(name, run)',
+      'get(`https://example.com`); test.skip(name, run)',
+      'const rest = /a//test.skip',
+      // After a closed block comment, or on a line starting with `*`.
+      '/* drawn */ test.skip(name, run)',
+      '/* see https://example.com */ test.skip(name, run)',
+      '* test.skip(name, run)',
+      ' *skip: true',
+      // What an earlier line opened, closed after the `//`: a string, a template, a block comment, JSX text.
+      "// '; test.skip(name, run)",
+      '// "; test.skip(name, run)',
+      '// `; test.skip(name, run)',
+      '// ${test.skip(name, run)}',
+      '// */ test.skip(name, run)',
+      '//*/ test.skip(name, run)',
+      '*// test.skip(name, run)',
+      '// {test.skip(name, run)}',
+      '// </p>; test.skip(name, run)',
+      // A line separator ends the comment.
+      '// drawn\rtest.skip(name, run)',
+      '// the first only: drawn\rrun()',
+      `// drawn\u{2028}test.skip(name, run)`,
+      `// drawn\u{2029}test.skip(name, run)`,
+    ]) {
+      assert.equal(skipped(code), true, code);
+    }
+    // A removed comment makes up for no skip, and a removed skip still does.
+    assert.equal(skipped('test.only(name, run)', '// the first only: drawn'), true);
+    assert.equal(skipped('test.only(name, run)', 'test.skip(name, run)'), false);
+  });
+
   test('newer compares releases', () => {
     assert.ok(newer('0.6.17', '0.6.16'));
     assert.ok(newer('1.0.0', '0.9.9'));

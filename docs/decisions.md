@@ -2860,3 +2860,19 @@
   - Not fixed here: gh's own login still copies the owner's keychain token
     into the keychain's unnamed active entry (`setActiveCredential`), and
     no flag stops that.
+- **2026-12-03 — Record: Guard does not count a skip in a test file's
+  comment (Work item #468, slice #761, bug #760).** Guard counted `only:`,
+  `skip:` and `todo:` over whole changed lines, so a comment saying "in its
+  first channel only: drawn" was refused as a skipped test.
+  - `testChange` leaves out a `//` comment, added or removed, before it
+    counts. Removing such a comment no longer makes up for a `test.only` the
+    same pull request adds.
+  - Guard sees only a patch's lines, so a line starting with `//` can be
+    code: what a string, a template, JSX text or a block comment opened on an
+    earlier line can close on this one. A comment is left out only when its
+    text has nothing that could: no quote, backtick, `{`, `<`, `*` or line
+    separator. Its `//` must be the line's first `/`, with no `*` before it,
+    since `/a//b` and `*//` hold no comment. Any other line counts as before.
+  - Not caught: block comments, and `//` comments with one of those
+    characters, an apostrophe included, still count. Telling them apart needs
+    the whole file, which Guard does not read.

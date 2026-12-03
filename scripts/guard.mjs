@@ -68,6 +68,14 @@ const TEST_CALL = /\b(?:test|it)(?:\.\w+)?\s*\(/g;
 /** A test skipped, run alone or left to do: `.skip(`, `test.only`, `{ todo: true }`, `t.todo(`. */
 const SKIP_MARK = /\.(?:skip|only|todo)\b|\b(?:skip|only|todo)\s*:/g;
 
+// A line that ends in a `//` comment whatever the lines around it hold, and
+// the code before it. The patch may not show where a string, a template, JSX
+// text or a block comment opened, so the comment's text has nothing that
+// could close one, or start code inside it: no quote, backtick, `{`, `<`,
+// `*` or line separator. No `/` comes before it (it may open a regular
+// expression) and no `*` (`*//` ends a block comment, then divides).
+const COMMENTED = /^([^/*]*)\/\/(?!.*['"`{<*]).*$/;
+
 /** How a pull request names the slice it builds, as Work rules reads it. */
 const SLICE_LINE = /^Slice:\s*(?:#(\d+)|([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)#(\d+)|https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/issues\/(\d+))\s*$/im;
 
@@ -193,13 +201,15 @@ const count = (lines, pattern) => lines.reduce((total, line) => total + (line.ma
 
 /**
  * What a test file's change does to its tests, from its patch, which GitHub
- * diffs against the merge base: lines that did not change cancel out.
+ * diffs against the merge base: lines that did not change cancel out. A skip
+ * in a comment, added or removed, counts for nothing (#760).
  * @param {{ removed: string[], added: string[] }[]} runs
  */
 export function testChange(runs) {
   const removed = runs.flatMap((run) => run.removed);
   const added = runs.flatMap((run) => run.added);
-  return { fewer: count(added, TEST_CALL) < count(removed, TEST_CALL), skipped: count(added, SKIP_MARK) > count(removed, SKIP_MARK) };
+  const skips = (lines) => count(lines.map((line) => line.replace(COMMENTED, '$1')), SKIP_MARK);
+  return { fewer: count(added, TEST_CALL) < count(removed, TEST_CALL), skipped: skips(added) > skips(removed) };
 }
 
 /** Whether release `a` is newer than `b`, both X.Y.Z. */
