@@ -2197,7 +2197,10 @@ default branch's `.github/niyam.json` (niyam's: `scripts/*.mjs`). That list
 only adds to the floor, and the settings are under `.github/`, so changing it
 is a guard change too. A test file needs naming too when a pull request
 deletes it, leaves it fewer `test(`/`it(` calls than the merge base, or adds
-`.skip`, `.only` or `todo`.
+`.skip`, `.only` or `todo`. One in a `//` comment does not count, unless the
+comment has a quote, a backtick, `{`, `<` or `*`, or the code before it has a
+`/` or `*`: Guard sees only the changed lines, where such a line could be code
+(#761). Reword that comment.
 
 A repository whose `.github/niyam.json` turns `work-rules` off has no Work
 items, so no slice to name a change: the shared Guard judges no slice there,
