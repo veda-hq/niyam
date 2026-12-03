@@ -2876,3 +2876,14 @@
   - Not caught: block comments, and `//` comments with one of those
     characters, an apostrophe included, still count. Telling them apart needs
     the whole file, which Guard does not read.
+- **2026-12-03 — Record: a sign-in GitHub could not start is tried once more
+  (State #766 of P-35).** `niyam onboard` (v0.8.8) in a client stopped with
+  "The request failed to be processed, please try again (request_failed)",
+  before gh had a one-time code to show. GitHub's docs do not list that
+  error, and gh 2.105.0 does not retry the request (`RequestCode`, cli/oauth's
+  `device/device_flow.go`, read 2026-12-03).
+  - `approval` runs each browser approval, `onboard`'s and `owner-step`'s. On
+    `request_failed` with no code given, it waits 3 seconds and runs gh once
+    more.
+  - Once the owner has had a code, nothing is asked again: that would be a
+    second approval. No other error is tried again either.

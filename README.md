@@ -271,7 +271,9 @@ settings list, while the run has not chosen one). `onboard` reads `gh`'s
 output rather than showing it: it shows the one-time code and opens the
 link in the browser, drops `gh`'s tips and its notes about setting up that
 temporary folder, and shows any other line, an error included, as `gh`
-wrote it. The
+wrote it. When GitHub answers `request_failed` before it gives a one-time
+code, `onboard` waits 3 seconds and asks once more, and so does
+`owner-step`. The
 token lives in the command's memory for that run; the owner's own `gh`
 config and keychain are never read or written, so there is nothing to sign
 out of afterwards.

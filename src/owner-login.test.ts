@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { OWNER_TOKEN } from './fake-board.test.ts';
-import { FakeSys, HOME, diskWrites } from './fake.test.ts';
+import { FakeSys, HOME, REQUEST_FAILED, diskWrites, requestFails } from './fake.test.ts';
 import { asOwner, folderToken, isOrganisation, ownerScopes, pinFolderToken, signInLines, signInOnce } from './owner-login.ts';
 
 /** The owner's own gh folder, holding a login the one-run sign-in must never read or change. */
@@ -175,6 +175,61 @@ describe('signInOnce', () => {
       sys.ghRefreshToken = 'gho_unknown';
       assert.deepEqual(await signInOnce(sys, ['project', 'admin:org']), { problem: 'GitHub did not accept the token from the sign-in (HTTP 401)' });
       assert.deepEqual(sys.removed, sys.temps);
+    });
+  });
+
+  describe('when GitHub answers request_failed (#766)', () => {
+    const AGAIN = 'GitHub could not start the sign-in; trying once more';
+    const CODE = ['one-time code 1881-F156 (copied)', 'approve it at https://github.com/login/device'];
+    const NOT_FINISHED = { problem: 'the GitHub sign-in in the browser did not finish' };
+
+    it('waits and asks once more in the same folder, the owner having had nothing to approve', async () => {
+      const sys = approving();
+      requestFails(sys, 'login');
+      const shown: string[] = [];
+      const signed = await signInOnce(sys, ['project'], (line) => shown.push(line));
+      assert.deepEqual(signed, { login: 'example-owner', token: OWNER_TOKEN, scopes: ['gist', 'project', 'read:org', 'repo'] });
+      assert.deepEqual(shown, [REQUEST_FAILED, AGAIN, ...CODE]);
+      assert.deepEqual(sys.slept, [3000]);
+      const [first, second, ...more] = sys.calls.filter((call) => call.command === 'gh');
+      assert.deepEqual(second, first);
+      assert.equal(second?.env?.GH_CONFIG_DIR, sys.temps[0]);
+      assert.equal(more.length, 0);
+      assert.deepEqual(sys.removed, sys.temps);
+    });
+
+    it('asks once more, not again and again', async () => {
+      const sys = approving();
+      requestFails(sys, 'login', 2);
+      const shown: string[] = [];
+      assert.deepEqual(await signInOnce(sys, ['project'], (line) => shown.push(line)), NOT_FINISHED);
+      assert.deepEqual(shown, [REQUEST_FAILED, AGAIN, REQUEST_FAILED]);
+      assert.deepEqual(sys.removed, sys.temps);
+    });
+
+    it('asks once more for a second approval too', async () => {
+      const sys = approving();
+      sys.acceptToken(OWNER_TOKEN, 'example-owner', { 'x-oauth-scopes': 'gist, read:org, repo' });
+      sys.ghRefreshToken = 'gho_refreshed';
+      sys.acceptToken('gho_refreshed', 'example-owner', { 'x-oauth-scopes': 'project, repo' });
+      requestFails(sys, 'refresh');
+      const shown: string[] = [];
+      const signed = await signInOnce(sys, ['project'], (line) => shown.push(line));
+      assert.deepEqual(signed, { login: 'example-owner', token: 'gho_refreshed', scopes: ['project', 'repo'] });
+      assert.deepEqual(shown, [...CODE, 'GitHub left out project; approve once more to add them', REQUEST_FAILED, AGAIN, ...CODE]);
+    });
+
+    it('never asks again once the owner had a code to approve, or after any other error', async () => {
+      const coded = approving();
+      coded.execOverride = () => ({ code: 1, stdout: '', stderr: `${REQUEST_FAILED}\n` });
+      const other = approving();
+      other.ghSignInLines = [];
+      other.execOverride = () => ({ code: 1, stdout: '', stderr: 'error connecting to github.com\n' });
+      for (const sys of [coded, other]) {
+        assert.deepEqual(await signInOnce(sys, ['project']), NOT_FINISHED);
+        assert.equal(sys.calls.length, 1);
+        assert.deepEqual(sys.slept, []);
+      }
     });
   });
 

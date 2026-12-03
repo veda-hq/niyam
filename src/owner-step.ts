@@ -7,7 +7,7 @@ import type { Finding } from './layout.ts';
 import { CLI, PRODUCT } from './names.ts';
 import { workflowPins } from './onboard.ts';
 import { WORKFLOW_PATH } from './onboard-pull.ts';
-import { pinFolderToken, signInLines } from './owner-login.ts';
+import { approval, pinFolderToken } from './owner-login.ts';
 import { agentSession } from './push-identity.ts';
 import type { Output, Sys } from './types.ts';
 
@@ -740,8 +740,8 @@ async function signedIn(
   results: Finding[],
   interrupted: () => boolean,
 ): Promise<number> {
-  const lines = signInLines(sys, (line) => io.out(`  ${line}`));
-  const signIn = await sys.converse('gh', ['auth', 'login', '-h', GITHUB_HOST, '-p', 'https', '--skip-ssh-key', '-w', '-s', scope, '--insecure-storage'], { env }, lines);
+  const approve = (args: readonly string[]): Promise<number> => approval(sys, args, env, (line) => io.out(`  ${line}`), interrupted);
+  const signIn = await approve(['auth', 'login', '-h', GITHUB_HOST, '-p', 'https', '--skip-ssh-key', '-w', '-s', scope, '--insecure-storage']);
   if (interrupted()) throw new Interrupted();
   // Only a token in the throwaway folder counts, pinned there: gh would otherwise read one from the keychain.
   if (signIn !== 0 || !pinFolderToken(sys, dir)) throw new Error('the GitHub sign-in in the browser did not finish, so nothing changed');
@@ -751,7 +751,7 @@ async function signedIn(
     io.out(`  GitHub left out ${scope}; approve once more to add it`);
     // gh keeps the token's scopes and adds this one; -h lets it run with its output not a terminal, and
     // --insecure-storage keeps the token in this folder: without it gh 2.105.0 saves it to the keychain.
-    const again = await sys.converse('gh', ['auth', 'refresh', '-h', GITHUB_HOST, '-s', scope, '--insecure-storage'], { env }, lines);
+    const again = await approve(['auth', 'refresh', '-h', GITHUB_HOST, '-s', scope, '--insecure-storage']);
     if (interrupted()) throw new Interrupted();
     if (again === 0 && pinFolderToken(sys, dir)) me = whoAmI(gh);
   }

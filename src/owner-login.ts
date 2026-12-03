@@ -59,6 +59,38 @@ export function signInLines(sys: Sys, show: (line: string) => void): (raw: strin
   };
 }
 
+/** GitHub's "please try again", as gh prints it. */
+const REQUEST_FAILED = /\(request_failed\)/;
+/** How long to wait before asking GitHub again. */
+const REQUEST_AGAIN_MS = 3000;
+
+/**
+ * Runs one browser approval, `gh` with `args`, its lines read by
+ * `signInLines`, and returns gh's exit code. When GitHub answers
+ * `request_failed` before it gives a one-time code, the owner has had nothing
+ * to approve, so this waits and runs it once more (#766), unless `stopped`.
+ */
+export async function approval(
+  sys: Sys,
+  args: readonly string[],
+  env: Record<string, string | undefined>,
+  show: (line: string) => void,
+  stopped: () => boolean = () => false,
+): Promise<number> {
+  const lines = signInLines(sys, show);
+  let asked = false;
+  let failed = false;
+  const code = await sys.converse('gh', args, { env }, (raw) => {
+    asked ||= ONE_TIME_CODE.test(raw);
+    failed ||= REQUEST_FAILED.test(raw);
+    lines(raw);
+  });
+  if (asked || !failed) return code;
+  show('GitHub could not start the sign-in; trying once more');
+  await sys.sleep(REQUEST_AGAIN_MS);
+  return stopped() ? code : sys.converse('gh', args, { env }, lines);
+}
+
 /**
  * Signs the owner in to GitHub for this run alone: one browser approval
  * through `gh auth login --web`, into a fresh temporary gh folder with no
@@ -97,10 +129,9 @@ export async function signInOnce(sys: Sys, scopes: readonly string[], show: (lin
       // Should gh offer to set up git, it would change this file, not the owner's.
       GIT_CONFIG_GLOBAL: `${dir}/gitconfig`,
     };
-    const lines = signInLines(sys, show);
     // SSH as the protocol, with no key, keeps gh from asking to set up git's credentials.
     const args = ['auth', 'login', '--web', '-h', GITHUB_HOST, '-p', 'ssh', '--skip-ssh-key', '--insecure-storage'];
-    const code = await sys.converse('gh', [...args, ...(scopes.length > 0 ? ['-s', scopes.join(',')] : [])], { env }, lines);
+    const code = await approval(sys, [...args, ...(scopes.length > 0 ? ['-s', scopes.join(',')] : [])], env, show);
     if (code !== 0) return { problem: 'the GitHub sign-in in the browser did not finish' };
     const signed = await signedIn(sys, dir);
     if ('problem' in signed) return signed;
@@ -109,7 +140,7 @@ export async function signInOnce(sys: Sys, scopes: readonly string[], show: (lin
     show(`GitHub left out ${missing.join(', ')}; approve once more to add them`);
     // gh keeps the token's scopes and adds these; -h lets it run with its output not a terminal.
     // --insecure-storage keeps the token in this folder: without it gh writes it to the owner's keychain (#751).
-    const again = await sys.converse('gh', ['auth', 'refresh', '-h', GITHUB_HOST, '-s', missing.join(','), '--insecure-storage'], { env }, lines);
+    const again = await approval(sys, ['auth', 'refresh', '-h', GITHUB_HOST, '-s', missing.join(','), '--insecure-storage'], env, show);
     return again === 0 ? await signedIn(sys, dir) : signed;
   } finally {
     sys.remove(dir);

@@ -621,6 +621,22 @@ export class FakeSys implements Sys {
   }
 }
 
+/** gh's error when GitHub could not start the browser sign-in, as onboard showed it on 2026-12-03. */
+export const REQUEST_FAILED = 'failed to authenticate via web browser: The request failed to be processed, please try again (request_failed)';
+
+/** GitHub answering `gh auth <step>` with request_failed the first `times` times, before gh has a one-time code to print. */
+export function requestFails(sys: FakeSys, step: 'login' | 'refresh', times = 1): void {
+  const inner = sys.execOverride;
+  const lines = sys.ghSignInLines;
+  let left = times;
+  sys.execOverride = (call) => {
+    if (call.command !== 'gh' || call.args[1] !== step) return inner(call);
+    const fails = left-- > 0;
+    sys.ghSignInLines = fails ? [] : lines;
+    return fails ? { code: 1, stdout: '', stderr: `${REQUEST_FAILED}\n` } : inner(call);
+  };
+}
+
 export function capture(): { out: string[]; err: string[]; io: { out(line: string): void; err(line: string): void } } {
   const out: string[] = [];
   const err: string[] = [];

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { type Call, FakeSys, capture } from './fake.test.ts';
+import { type Call, FakeSys, REQUEST_FAILED, capture, requestFails } from './fake.test.ts';
 import { guardCaller } from './guard-caller.ts';
 import { ISSUE_TYPES } from './issue-types.ts';
 import { FOLDER_PREFIX, REVOKE, folderRoot, leftBehind, ownerStep, ownerStepArgs, stepScope } from './owner-step.ts';
@@ -709,6 +709,29 @@ describe('owner-step', () => {
     assert.equal(await ownerStep(failed.sys, said.io, ['issue-types', 'veda-hq']), 1);
     assert.deepEqual(afterSignIn(said.out), ['✗ the GitHub sign-in in the browser did not finish, so nothing changed', '✓ deleted the throwaway gh folder and the token in it', REVOKED]);
     assert.equal(failed.api.length, 0);
+  });
+
+  it('asks once more when GitHub answers request_failed, unless a Ctrl-C comes in the wait (#766)', async () => {
+    const logins = (sys: FakeSys): number => sys.calls.filter((call) => call.args[1] === 'login').length;
+    const enabled = Object.fromEntries(ISSUE_TYPES.map((type) => [type.name, true]));
+    const { sys } = world({ 'GET user/memberships/orgs/veda-hq': ADMIN, 'GET orgs/veda-hq/issue-types': types(enabled) });
+    requestFails(sys, 'login');
+    const again = capture();
+    assert.equal(await ownerStep(sys, again.io, ['issue-types', 'veda-hq']), 0);
+    assert.equal(logins(sys), 2);
+    const retried = [`  ${REQUEST_FAILED}`, '  GitHub could not start the sign-in; trying once more', '  one-time code 1881-F156 (copied)'];
+    assert.ok(again.out.join('\n').includes(retried.join('\n')), again.out.join('\n'));
+
+    const stopped = world();
+    requestFails(stopped.sys, 'login');
+    stopped.sys.sleep = () => {
+      stopped.sys.interrupt();
+      return Promise.resolve();
+    };
+    const { io, out } = capture();
+    assert.equal(await ownerStep(stopped.sys, io, ['issue-types', 'veda-hq']), 130);
+    assert.equal(logins(stopped.sys), 1);
+    assert.deepEqual(afterSignIn(out), ['✗ stopped by Ctrl-C; nothing changed', '✓ deleted the throwaway gh folder', REVOKED]);
   });
 
   it('stops at a Ctrl-C that comes as the sign-in finishes, deleting the folder at once, and asks GitHub nothing', async () => {
