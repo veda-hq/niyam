@@ -87,6 +87,6 @@ jobs:
   veda-checks:
     permissions:
       contents: read
-    uses: veda-hq/veda/.github/workflows/checks.yml@7c6fa9e56bb08afe56581c0e166d9700768d1a0b
+    uses: veda-hq/veda/.github/workflows/checks.yml@3e3dfa220ac7dc146384c563775b5d43b0aab2a9
     with:
       require: dvara,actionlint
