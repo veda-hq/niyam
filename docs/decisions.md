@@ -2887,3 +2887,16 @@
     more.
   - Once the owner has had a code, nothing is asked again: that would be a
     second approval. No other error is tried again either.
+- **2026-12-05 — Record: Guard and the brief check stop misreading text (Work
+  item #773, slice #774, bug #724).** Guard counted any `only:` in a test
+  file, so a message saying "one colour only: red" was held for the owner. The
+  brief check trimmed a section's first line, so an indented code block holding
+  three backticks read as a fence.
+  - `SKIP_MARK` counts `skip:`, `only:` or `todo:` only as an option: after
+    `{`, `,` or a closed block comment, or at the line's start. The slice
+    names `{` and `,`. The other two keep a real skip counted where its
+    bracket is on an earlier line or a comment comes between.
+  - Not caught: text with a comma, a `{` or nothing before `only:` still
+    counts. Telling it apart needs the whole file, which Guard does not read.
+  - `splitSections` drops the blank lines around a section's body and keeps
+    its first line's indent.

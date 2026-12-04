@@ -65,8 +65,10 @@ const TEST_FILE = /(?:^|\/)[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$/;
 /** A test: `test(`, `it(`, `t.test(`, `test.skip(`. */
 const TEST_CALL = /\b(?:test|it)(?:\.\w+)?\s*\(/g;
 
-/** A test skipped, run alone or left to do: `.skip(`, `test.only`, `{ todo: true }`, `t.todo(`. */
-const SKIP_MARK = /\.(?:skip|only|todo)\b|\b(?:skip|only|todo)\s*:/g;
+// A test skipped, run alone or left to do: `.skip(`, `test.only`, `{ todo: true }`, `t.todo(`. An option follows a
+// `{`, a `,`, a closed block comment or the line's start (its `{` is on an earlier line); other text before `only:`
+// makes it a test's words (#774).
+const SKIP_MARK = /\.(?:skip|only|todo)\b|(?:^|[{,]|\*\/)\s*(?:skip|only|todo)\s*:/gm;
 
 // A line that ends in a `//` comment whatever the lines around it hold, and
 // the code before it. The patch may not show where a string, a template, JSX

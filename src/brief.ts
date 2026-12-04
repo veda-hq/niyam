@@ -93,7 +93,8 @@ export function splitSections(markdown: string): Map<string, string> {
     }
     body?.push(line);
   }
-  return new Map([...bodies].map(([heading, lines]) => [heading, lines.join('\n').trim()]));
+  // The blank lines before a body go, and its first line's indent stays: four spaces make a code block, not a fence (#724).
+  return new Map([...bodies].map(([heading, lines]) => [heading, lines.join('\n').trimEnd().replace(/^\s*\n/, '')]));
 }
 
 export interface BriefFields {
