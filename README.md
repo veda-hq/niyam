@@ -2022,7 +2022,7 @@ commit. `upgrade` asks with no token; `onboard` asks with the agent's. Install t
 once; nothing is built on install:
 
 ```bash
-pnpm add -g https://github.com/veda-hq/niyam/releases/download/v0.8.8/veda-hq-niyam-0.8.8.tgz
+pnpm add -g https://github.com/veda-hq/niyam/releases/download/v0.8.9/veda-hq-niyam-0.8.9.tgz
 ```
 
 The package puts one command on `PATH`, `niyam`. Since P-57 a release
