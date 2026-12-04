@@ -107,9 +107,9 @@ describe('splitFrontmatter and splitSections', () => {
     it(`reads ${name}`, () => assert.deepEqual([...splitSections(body).keys()], keys));
   }
 
-  it('trims a heading and its body', () => {
-    const sections = splitSections('intro\n##  Two  words  \n\n  body  \n\n## Next');
-    assert.deepEqual([...sections], [['## Two words', 'body'], ['## Next', '']]);
+  it('trims a heading, and only the blank lines around its body', () => {
+    const sections = splitSections('intro\n##  Two  words  \n\n \t\n    body  \n\n  more\n  \n\n## Blank\n  \n## Next\none\n\ntwo');
+    assert.deepEqual([...sections], [['## Two words', '    body  \n\n  more'], ['## Blank', ''], ['## Next', 'one\n\ntwo']]);
   });
 });
 
@@ -229,6 +229,7 @@ describe('lintBrief', () => {
     ['a quote with no space after >', '>```\n>out\n>```', true],
     ['a tilde fence whose info holds a backtick', '~~~ a`b\nout\n~~~', true],
     ['a fence indented four spaces', 'ran:\n    ```\n    out\n    ```', false],
+    ['an indented block that opens the section (#724)', '\n    ```\n    out', false],
     ['two backticks', '``\nout\n``', false],
     ['a fence after text on its line', 'see ```\nout', false],
   ] as const) {

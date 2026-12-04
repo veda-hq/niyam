@@ -396,7 +396,7 @@ describe('reading a change', () => {
     for (const comment of [
       '// Black in its first channel only: drawn, so it differs from black.',
       '  // todo: and/or skip: one, see test.only',
-      'const channel = 1; // the first only: drawn',
+      'const channel = 1; // drawn by test.only',
     ]) {
       assert.equal(skipped(comment), false, comment);
     }
@@ -419,7 +419,7 @@ describe('reading a change', () => {
       '/* drawn */ test.skip(name, run)',
       '/* see https://example.com */ test.skip(name, run)',
       '* test.skip(name, run)',
-      ' *skip: true',
+      ' */ skip: true',
       // What an earlier line opened, closed after the `//`: a string, a template, a block comment, JSX text.
       "// '; test.skip(name, run)",
       '// "; test.skip(name, run)',
@@ -432,15 +432,35 @@ describe('reading a change', () => {
       '// </p>; test.skip(name, run)',
       // A line separator ends the comment.
       '// drawn\rtest.skip(name, run)',
-      '// the first only: drawn\rrun()',
+      '// drawn\r  skip: true',
+      '// drawn by test.only\rrun()',
       `// drawn\u{2028}test.skip(name, run)`,
       `// drawn\u{2029}test.skip(name, run)`,
     ]) {
       assert.equal(skipped(code), true, code);
     }
     // A removed comment makes up for no skip, and a removed skip still does.
-    assert.equal(skipped('test.only(name, run)', '// the first only: drawn'), true);
+    assert.equal(skipped('test.only(name, run)', '// drawn by test.only'), true);
     assert.equal(skipped('test.only(name, run)', 'test.skip(name, run)'), false);
+  });
+
+  test("a test's text that says only: is no skip, and an option still is (#774)", () => {
+    const skipped = (added) => testChange([{ removed: [], added: [added] }]).skipped;
+    for (const text of ["message: 'Use one colour only: red.',", "test('left to do: nothing', run)", 'const run = fast ? skip : all']) {
+      assert.equal(skipped(text), false, text);
+    }
+    for (const code of [
+      "test.only('a', run)",
+      "t.skip('a')",
+      "test('a', { todo: true }, run)",
+      "test('a', {only: true}, run)",
+      "test('a', { timeout: 5, skip: true }, run)",
+      // The option's bracket is on an earlier line, or a comment comes between.
+      '  skip: true,',
+      "test('a', { /* drawn */ skip: true }, run)",
+    ]) {
+      assert.equal(skipped(code), true, code);
+    }
   });
 
   test('newer compares releases', () => {
