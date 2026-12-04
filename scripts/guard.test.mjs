@@ -391,6 +391,57 @@ describe('reading a change', () => {
     assert.deepEqual(testChange([{ removed: [], added: ["test('a', { skip : true }, () => {"] }]), { fewer: false, skipped: true });
   });
 
+  test("a regular expression's .test( counts as no test (#776)", () => {
+    const fewer = (removed, added = []) => testChange([{ removed, added }]).fewer;
+    const real = ["test('a', () => {", "it('a', run)", "test.skip('a', run)", "t.test('a', () => {", 't.test(run)', "await t.test('a', run);", 't.test('];
+    const regex = [
+      // On a literal, whatever its argument.
+      'const ok = /x/.test(y);',
+      'const ok = /x/gi.test(f(g(y), z));',
+      '/x/.test(',
+      // On a variable or another value, with one argument.
+      'const ok = pattern.test(y);',
+      'const ok = pattern?.test(y);',
+      'const ok = pat.test(y);',
+      'const ok = pattern.test();',
+      'const ok = it.test(y);',
+      'const ok = new RegExp(x).test(f(y, z) + z);',
+      `const ok = pattern.test('a, (b = {"c"}');`,
+      `const ok = pattern.test("it's, (b = {c}");`,
+      "const ok = pattern.test(`it's, (b = ${c}`);",
+      'const both = one.test(y) && two.test(z);',
+    ];
+    const either = [
+      "context.test('a', run)",
+      "context.test ('a', run)",
+      "context.test('a', () => {",
+      'context.test(() => run())',
+      'context.test(function () { run(); })',
+      'pattern.test(',
+      'pattern.test(f(g(y)))',
+    ];
+    for (const line of real) {
+      assert.equal(fewer([line]), true, line);
+      assert.equal(fewer(["test('b', run)"], [line]), false, line);
+      // Neither a regular expression's call nor one that could be either makes up for it.
+      for (const other of [...regex, ...either]) assert.equal(fewer([line], [other]), true, `${line} for ${other}`);
+    }
+    for (const line of regex) assert.equal(fewer([line]), false, line);
+    for (const line of either) {
+      assert.equal(fewer([line]), true, line);
+      // Edited, it is still there; a test makes up for it too.
+      assert.equal(fewer([line], ["context.test('b', run)"]), false, line);
+      assert.equal(fewer([line], ["test('b', run)"]), false, line);
+      // Those added beyond the ones removed hide nothing, and take nothing away.
+      assert.equal(fewer([line, "test('a', run)"], [line, line]), true, line);
+      assert.equal(fewer([line, line], [line, "test('a', run)"]), false, line);
+      assert.equal(fewer([], [line]), false, line);
+    }
+    // A test beside a regular expression's call on the same line counts.
+    assert.equal(fewer(["if (/x/.test(y)) test('a', run);"]), true);
+    assert.equal(fewer(["if (pattern.test(y)) test('a', run);"]), true);
+  });
+
   test('a skip in a comment counts for nothing, and one that could be code counts (#760)', () => {
     const skipped = (added, removed = '') => testChange([{ removed: [removed], added: [added] }]).skipped;
     for (const comment of [

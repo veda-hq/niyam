@@ -2900,3 +2900,14 @@
     counts. Telling it apart needs the whole file, which Guard does not read.
   - `splitSections` drops the blank lines around a section's body and keeps
     its first line's indent.
+- **2026-12-05 — Record: Guard does not count a regular expression's `.test(`
+  as a test (Work item #773, slice #777, bug #776).** Guard counted every
+  `.test(` in a test file, so removing only `/x/.test(y)` was refused as a
+  removed test, and adding one hid a test that was removed.
+  - `.test(` right after a literal, or on any name but `t` with one argument
+    that is no function and closes on the line, counts for nothing.
+  - Any other `.test(` not on `t` could be a subtest. Removed, it counts as a
+    test. Added, it makes up only for a removed one like it, so it hides no
+    removed `test(`, `it(` or `t.test(`.
+  - Not caught: a removed `context.test(run)` looks the same as
+    `pattern.test(y)`, so it is not refused.
