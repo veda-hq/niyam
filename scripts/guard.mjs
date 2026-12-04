@@ -65,6 +65,14 @@ const TEST_FILE = /(?:^|\/)[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$/;
 /** A test: `test(`, `it(`, `t.test(`, `test.skip(`. */
 const TEST_CALL = /\b(?:test|it)(?:\.\w+)?\s*\(/g;
 
+// A regular expression's `.test(`, which is no test (#776): on a literal, or on anything but `t` with one argument that
+// closes on the line and is no function. No comma, `=` or `{` outside a string or an inner bracket keeps a test's name
+// and function out.
+const REGEX_CALL = /\/[dgimsuvy]*\.test\(|(?<!\bt)\.test\((?:[^(),={'"`]|'[^']*'|"[^"]*"|`[^`]*`|\([^()]*\))*\)/g;
+
+/** Any other `.test(` not on `t`: a subtest (`context.test('a', run)`) or a regular expression's, split over lines. */
+const EITHER_CALL = /(?<!\bt)\.test\s*\(/g;
+
 // A test skipped, run alone or left to do: `.skip(`, `test.only`, `{ todo: true }`, `t.todo(`. An option follows a
 // `{`, a `,`, a closed block comment or the line's start (its `{` is on an earlier line); other text before `only:`
 // makes it a test's words (#774).
@@ -204,14 +212,19 @@ const count = (lines, pattern) => lines.reduce((total, line) => total + (line.ma
 /**
  * What a test file's change does to its tests, from its patch, which GitHub
  * diffs against the merge base: lines that did not change cancel out. A skip
- * in a comment, added or removed, counts for nothing (#760).
+ * in a comment, added or removed, counts for nothing (#760), as does a regular
+ * expression's `.test(`. Added calls that could be one make up only for removed
+ * calls that could be one, so they hide no removed test (#776).
  * @param {{ removed: string[], added: string[] }[]} runs
  */
 export function testChange(runs) {
   const removed = runs.flatMap((run) => run.removed);
   const added = runs.flatMap((run) => run.added);
+  const calls = (lines) => lines.flatMap((line) => line.split(REGEX_CALL));
+  const [before, after] = [calls(removed), calls(added)];
+  const unmatched = Math.max(0, count(after, EITHER_CALL) - count(before, EITHER_CALL));
   const skips = (lines) => count(lines.map((line) => line.replace(COMMENTED, '$1')), SKIP_MARK);
-  return { fewer: count(added, TEST_CALL) < count(removed, TEST_CALL), skipped: skips(added) > skips(removed) };
+  return { fewer: count(after, TEST_CALL) - unmatched < count(before, TEST_CALL), skipped: skips(added) > skips(removed) };
 }
 
 /** Whether release `a` is newer than `b`, both X.Y.Z. */

@@ -2203,7 +2203,11 @@ deletes it, leaves it fewer `test(`/`it(` calls than the merge base, or adds
 test's text, as in `'one colour only: red'`, do not count (#774). A skip in a
 `//` comment does not count, unless the comment has a quote, a backtick, `{`,
 `<` or `*`, or the code before it has a `/` or `*`: Guard sees only the changed
-lines, where such a line could be code (#761). Reword that comment.
+lines, where such a line could be code (#761). Reword that comment. A regular
+expression's `.test(` is no test, on a literal (`/x/.test(y)`) or on a name other
+than `t` (`pattern.test(y)`). Where the changed lines do not tell it from a
+subtest, as in `context.test('a', run)`, it counts when removed, and when added
+makes up only for one like it (#777).
 
 A repository whose `.github/niyam.json` turns `work-rules` off has no Work
 items, so no slice to name a change: the shared Guard judges no slice there,
