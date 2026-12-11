@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { CALLER_CHECK, CALLER_JOB, GUARD_CALLER_PATH, SHARED_GUARD, callerAt, callerDetail, callerIsOnboards, callerPins, callerUpdate, callerWhat, guardCaller, policySteps, pushBranch } from './guard-caller.ts';
-import { CALLER_0720 } from './older-texts.test.ts';
+import {
+  CALLER_CHECK,
+  CALLER_JOB,
+  GUARD_CALLER_PATH,
+  RUNNER_LINE,
+  SHARED_GUARD,
+  callerAt,
+  callerDetail,
+  callerIsOnboards,
+  callerPins,
+  callerUpdate,
+  callerWhat,
+  guardCaller,
+  policySteps,
+  pushBranch,
+} from './guard-caller.ts';
+import { CALLER_0720, CALLER_0810 } from './older-texts.test.ts';
 
 /** The caller as this release writes it, every byte, at v1.2.3 for main. */
 const CALLER_123 =
@@ -13,20 +28,23 @@ const CALLER_123 =
   "      startsWith(github.event.pull_request.head.ref, 'mergify/merge-queue/') &&\n" +
   '      github.event.pull_request.head.repo.full_name == github.repository &&\n' +
   "      !contains(github.event.pull_request.title, ' pull requests ahead')) }}\n" +
-  '    permissions:\n      contents: read\n      pull-requests: read\n      issues: read\n    uses: veda-hq/niyam/.github/workflows/shared-guard.yml@v1.2.3\n';
+  '    permissions:\n      contents: read\n      pull-requests: read\n      issues: read\n    uses: veda-hq/niyam/.github/workflows/shared-guard.yml@v1.2.3\n' +
+  "    with:\n      runner: ${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}\n";
 
 describe('guardCaller', () => {
-  it('writes the caller, its job skipping an edit of Mergify’s queue draft (#685)', () => {
+  it('writes the caller, its job skipping an edit of Mergify’s queue draft (#685) and passing the runner NIYAM_RUNNER names (#783)', () => {
     assert.equal(guardCaller('main', '1.2.3'), CALLER_123);
-    assert.equal(guardCaller('main', '1.2.3', false), CALLER_123);
+    assert.equal(guardCaller('main', '1.2.3', undefined), CALLER_123);
+    assert.equal(RUNNER_LINE, "      runner: ${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}");
     assert.equal(SHARED_GUARD, 'veda-hq/niyam/.github/workflows/shared-guard.yml');
     assert.equal(CALLER_JOB, 'niyam-guard');
     assert.equal(CALLER_CHECK, 'niyam-guard / judge');
     assert.equal(GUARD_CALLER_PATH, '.github/workflows/niyam-guard.yml');
   });
 
-  it('writes, with older, the caller 0.7.20 wrote, which judges every edit', () => {
-    assert.equal(guardCaller('main', '0.7.20', true), CALLER_0720);
+  it('writes, with older, the caller 0.7.20 wrote, which judges every edit, and the one 0.8.10 wrote, which passes no runner', () => {
+    assert.equal(guardCaller('main', '0.7.20', 'drafts'), CALLER_0720);
+    assert.equal(guardCaller('main', '0.8.10', 'runner'), CALLER_0810);
   });
 
   it('quotes the branch as JSON, which YAML reads alike', () => {
@@ -40,8 +58,10 @@ describe('callerAt', () => {
     assert.deepEqual(await callerAt(CALLER_123), { version: '1.2.3', branch: 'main' });
     assert.deepEqual(await callerAt(guardCaller('release/1.0', '1.2.3')), { version: '1.2.3', branch: 'release/1.0' });
     assert.deepEqual(await callerAt(guardCaller('main', '10.20.30')), { version: '10.20.30', branch: 'main' }, 'each part of a release may have several digits');
-    assert.deepEqual(await callerAt(CALLER_0720), { version: '0.7.20', branch: 'main', older: true });
-    assert.deepEqual(await callerAt(`# Our note.\n${CALLER_0720.replaceAll('\n\n', '\n')}`), { version: '0.7.20', branch: 'main', older: true }, 'comments and layout do not count');
+    assert.deepEqual(await callerAt(CALLER_0720), { version: '0.7.20', branch: 'main', older: true, runnerless: true });
+    assert.deepEqual(await callerAt(`# Our note.\n${CALLER_0720.replaceAll('\n\n', '\n')}`), { version: '0.7.20', branch: 'main', older: true, runnerless: true }, 'comments and layout do not count');
+    assert.deepEqual(await callerAt(CALLER_0810), { version: '0.8.10', branch: 'main', runnerless: true });
+    assert.deepEqual(await callerAt(guardCaller('trunk', '0.8.10', 'runner')), { version: '0.8.10', branch: 'trunk', runnerless: true });
   });
 
   it('reads nothing from any other file', async () => {
@@ -53,6 +73,8 @@ describe('callerAt', () => {
       'jobs: {}\n',
       'on:\n  pull_request_target: {}\njobs:\n  niyam-guard: {}\n',
       'on:\n  pull_request_target:\n    types: [opened]\n',
+      CALLER_123.replace("vars.NIYAM_RUNNER || 'ubuntu-latest'", "'self-hosted'"),
+      CALLER_123.replace('    with:\n', '    with:\n      other: x\n'),
       CALLER_123.replace('@v1.2.3', '@vx1.2.3'),
       CALLER_123.replace('@v1.2.3', '@main'),
       CALLER_123.replace('@v1.2.3', '@v1.2'),
@@ -119,14 +141,25 @@ describe('callerUpdate, callerDetail and callerWhat', () => {
     }
   });
 
-  it('moves the pin, the branch, and adds the queue-draft skip, each said in the plan and the pull request', () => {
-    const all = callerUpdate(CALLER_0720, { version: '0.7.20', branch: 'main', older: true }, 'trunk', '1.2.3');
-    assert.deepEqual(all, { kind: 'repin', text: guardCaller('trunk', '1.2.3'), from: '0.7.20', branch: 'trunk', drafts: true });
-    assert.equal(all.kind !== 'same' && callerDetail(all, '1.2.3'), "pin → v1.2.3, branch → trunk, skips Mergify's queue-draft edits");
+  it('moves the pin, the branch, and adds the queue-draft skip and the runner, each said in the plan and the pull request', async () => {
+    const all = callerUpdate(CALLER_0720, { version: '0.7.20', branch: 'main', older: true, runnerless: true }, 'trunk', '1.2.3');
+    assert.deepEqual(all, { kind: 'repin', text: guardCaller('trunk', '1.2.3'), from: '0.7.20', branch: 'trunk', drafts: true, runner: true });
+    assert.equal(all.kind !== 'same' && callerDetail(all, '1.2.3'), "pin → v1.2.3, branch → trunk, skips Mergify's queue-draft edits, runner from NIYAM_RUNNER");
     assert.equal(
       all.kind !== 'same' && callerWhat(all, '1.2.3', 'trunk'),
-      `in ${GUARD_CALLER_PATH}, the shared Guard's caller, move its pin from v0.7.20 to v1.2.3 and run it on pull requests to the default branch, trunk and skip an edit of Mergify's queue draft that changes no title or base, so the draft's last niyam-guard / judge at its head stands`,
+      `in ${GUARD_CALLER_PATH}, the shared Guard's caller, move its pin from v0.7.20 to v1.2.3 and run it on pull requests to the default branch, trunk and skip an edit of Mergify's queue draft that changes no title or base, so the draft's last niyam-guard / judge at its head stands and run the shared Guard on the runner the repository variable NIYAM_RUNNER names, else ubuntu-latest, as before`,
     );
+    // 0.8.10's caller, moved to this release: the pin and the runner.
+    const upgrade = callerUpdate(CALLER_0810, await callerAt(CALLER_0810), 'main', '1.2.3');
+    assert.deepEqual(upgrade, { kind: 'repin', text: CALLER_123, from: '0.8.10', runner: true });
+    assert.equal(upgrade.kind !== 'same' && callerDetail(upgrade, '1.2.3'), 'pin → v1.2.3, runner from NIYAM_RUNNER');
+    assert.equal(
+      upgrade.kind !== 'same' && callerWhat(upgrade, '1.2.3', 'main'),
+      `in ${GUARD_CALLER_PATH}, the shared Guard's caller, move its pin from v0.8.10 to v1.2.3 and run the shared Guard on the runner the repository variable NIYAM_RUNNER names, else ubuntu-latest, as before`,
+    );
+    const runner = callerUpdate(guardCaller('main', '1.2.3', 'runner'), { version: '1.2.3', branch: 'main', runnerless: true }, 'main', '1.2.3');
+    assert.deepEqual(runner, { kind: 'repin', text: CALLER_123, runner: true });
+    assert.equal(runner.kind !== 'same' && callerDetail(runner, '1.2.3'), 'runner from NIYAM_RUNNER');
     const pin = callerUpdate(guardCaller('main', '1.0.0'), { version: '1.0.0', branch: 'main' }, 'main', '1.2.3');
     assert.deepEqual(pin, { kind: 'repin', text: CALLER_123, from: '1.0.0' });
     assert.equal(pin.kind !== 'same' && callerDetail(pin, '1.2.3'), 'pin → v1.2.3');
@@ -135,7 +168,7 @@ describe('callerUpdate, callerDetail and callerWhat', () => {
     assert.deepEqual(moved, { kind: 'repin', text: guardCaller('trunk', '1.2.3'), branch: 'trunk' });
     assert.equal(moved.kind !== 'same' && callerDetail(moved, '1.2.3'), 'branch → trunk');
     assert.equal(moved.kind !== 'same' && callerWhat(moved, '1.2.3', 'trunk'), `in ${GUARD_CALLER_PATH}, the shared Guard's caller, run it on pull requests to the default branch, trunk`);
-    const drafts = callerUpdate(guardCaller('main', '1.2.3', true), { version: '1.2.3', branch: 'main', older: true }, 'main', '1.2.3');
+    const drafts = callerUpdate(guardCaller('main', '1.2.3', 'drafts'), { version: '1.2.3', branch: 'main', older: true }, 'main', '1.2.3');
     assert.deepEqual(drafts, { kind: 'repin', text: CALLER_123, drafts: true });
     assert.equal(drafts.kind !== 'same' && callerDetail(drafts, '1.2.3'), "skips Mergify's queue-draft edits");
     assert.equal(

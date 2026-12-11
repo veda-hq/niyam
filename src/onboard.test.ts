@@ -12,7 +12,7 @@ import { AGENT, AGENT_ID, FakeSys, HOME, PULL_URL, RELEASE_SHA256, ROOT, TOKEN, 
 import { cloudRepoScript } from './cloud.ts';
 import { tarballName } from './names.ts';
 import { CLOUD_SETUP_PATH, GUARD_CALLER_PATH, LEFTOVER_CLOUD_SETUP_PATH } from './onboard-pull.ts';
-import { CALLER_CHECK, callerAt, callerPins, callerDetail, callerUpdate, callerWhat, guardCaller, pushBranch } from './guard-caller.ts';
+import { CALLER_CHECK, RUNNER_LINE, callerAt, callerPins, callerDetail, callerUpdate, callerWhat, guardCaller, pushBranch } from './guard-caller.ts';
 import type { HttpResult } from './types.ts';
 import { pathsFor, sessionScript } from './agent.ts';
 import { FEATURES } from './features.ts';
@@ -23,6 +23,7 @@ import { BASE_ENV } from './agent.ts';
 import {
   BASE_ENV_069,
   CALLER_0720,
+  CALLER_0810,
   CLOUD_SETUP_068,
   GUARD_COMMAND_052,
   GUARD_COMMAND_0610,
@@ -46,6 +47,7 @@ import {
   WORKFLOW_068_MONO,
   WORKFLOW_068_NIYAM,
   WORKFLOW_068_SANDBOX,
+  WORKFLOW_0810,
 } from './older-texts.test.ts';
 import { actionsKey, sealedValue } from './fake-secrets.test.ts';
 
@@ -56,6 +58,10 @@ const WORKFLOW = `${ROOT}/${WORKFLOW_PATH}`;
 const OLD_WORKFLOW = `${ROOT}/.github/workflows/process-rules.yml`;
 /** A workflow as releases before P-56 wrote it: the job ids and the input naming the release say process-rules. */
 const oldIds = (text: string): string => text.replace(/^ {2}niyam(-weekly|-merged|-asks)?:$/gm, '  process-rules$1:').replaceAll('      niyam-ref:', '      process-rules-ref:');
+/** A workflow as releases before the runner wrote it (#783): no job passes one. */
+const noRunner = (text: string): string => text.replaceAll(`\n${RUNNER_LINE}`, '');
+/** What the pull request says of a workflow whose jobs gain the runner. */
+const RUNNER_WHAT = 'run each job on the runner the repository variable NIYAM_RUNNER names, else ubuntu-latest, as before';
 /** The workflow onboard writes with every feature on: the Figma secrets on each job, and the board app's on the pull request job. */
 const full = (branch: string, version: string, schedule?: string): string => workflow(branch, version, true, schedule, undefined, true);
 const PRE_PUSH = `${ROOT}/.git/hooks/pre-push`;
@@ -3204,7 +3210,7 @@ describe('workflow', () => {
   });
 
   it('writes, at the same pin, what 0.6.8 wrote for veda-hq/niyam, but for the ids P-56 renamed and the queue-draft skip (#685)', () => {
-    assert.equal(oldIds(workflow('main', '0.6.8', false)).replace(READ_ONLY_IF, OLDER_READ_ONLY_IF), WORKFLOW_068_NIYAM);
+    assert.equal(noRunner(oldIds(workflow('main', '0.6.8', false)).replace(READ_ONLY_IF, OLDER_READ_ONLY_IF)), WORKFLOW_068_NIYAM);
   });
 
   it("calls the product's shared checks on pull requests and the default branch", () => {
@@ -3292,6 +3298,88 @@ describe('workflowUpdate', () => {
     assert.deepEqual(workflowUpdate(workflow('main', '0.5.3', true), 'main', '0.5.3', true), { kind: 'same' });
   });
 
+  it('writes a new client every job passing the runner NIYAM_RUNNER names, right under its niyam-ref (#783)', () => {
+    for (const [figma, board] of [
+      [false, false],
+      [true, true],
+    ] as const) {
+      const text = workflow('main', '1.2.3', figma, undefined, undefined, board);
+      assert.equal(text.split(`      niyam-ref: v1.2.3\n${RUNNER_LINE}\n`).length, 5, 'each of the four jobs');
+      assert.equal(text.split('runner:').length, 5, 'and nowhere else');
+      const jobs = (parse(text) as { jobs: Record<string, { with: Record<string, string> }> }).jobs;
+      for (const [id, job] of Object.entries(jobs)) assert.deepEqual(job.with, { 'niyam-ref': 'v1.2.3', runner: "${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}" }, id);
+    }
+  });
+
+  it('adds the runner to each job of a workflow from before it, in each shape it moves, saying so (#783)', () => {
+    for (const [figma, board] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ] as const) {
+      const now = workflow('main', '1.2.3', figma, undefined, undefined, board);
+      const older = noRunner(workflow('main', '1.2.2', figma, undefined, undefined, board));
+      assert.equal(older.split('runner:').length, 1, 'no job passes it');
+      assert.deepEqual(workflowUpdate(older, 'main', '1.2.3', figma, undefined, undefined, board), { kind: 'repin', text: now, from: '1.2.2', runner: true }, `figma ${figma}, board ${board}`);
+      assert.deepEqual(workflowUpdate(noRunner(now), 'main', '1.2.3', figma, undefined, undefined, board), { kind: 'repin', text: now, runner: true }, 'at the same pin too');
+      assert.deepEqual(workflowUpdate(now, 'main', '1.2.3', figma, undefined, undefined, board), { kind: 'same' }, 'once, never twice');
+    }
+    // The secrets after niyam-ref still change with the features, the runner line added between.
+    assert.deepEqual(workflowUpdate(noRunner(workflow('main', '1.2.2', false)), 'main', '1.2.3', true, undefined, undefined, true), {
+      kind: 'repin',
+      text: workflow('main', '1.2.3', true, undefined, undefined, true),
+      from: '1.2.2',
+      secrets: true,
+      board: true,
+      runner: true,
+    });
+    assert.deepEqual(workflowUpdate(noRunner(full('main', '1.2.2')), 'main', '1.2.3', false), { kind: 'repin', text: workflow('main', '1.2.3', false), from: '1.2.2', secrets: true, board: true, runner: true });
+    // Six pins, and four: the jobs it adds pass the runner, and so do the ones that were there.
+    assert.deepEqual(workflowUpdate(noRunner(threeJobs('0.5.16', true)), 'main', '1.2.3', true), { kind: 'repin', text: workflow('main', '1.2.3', true), from: '0.5.16', asks: true, types: true, drafts: true, runner: true });
+    assert.deepEqual(workflowUpdate(noRunner(twoJobs('0.5.6', false)), 'main', '1.2.3', false), { kind: 'repin', text: workflow('main', '1.2.3', false), from: '0.5.6', merged: true, asks: true, types: true, drafts: true, runner: true });
+    // A file with no newline at its end.
+    assert.deepEqual(workflowUpdate(noRunner(workflow('main', '1.2.3', false)).trimEnd(), 'main', '1.2.3', false), { kind: 'repin', text: workflow('main', '1.2.3', false).trimEnd(), runner: true });
+  });
+
+  it("moves 0.8.10's workflow to this release, its pins and the runner, and nothing else (#783)", () => {
+    assert.equal(WORKFLOW_0810, noRunner(workflow('main', '0.8.10', false, undefined, undefined, true)), "0.8.10's workflow is this release's without the runner");
+    assert.deepEqual(workflowUpdate(WORKFLOW_0810, 'main', '1.2.3', false, undefined, undefined, true), { kind: 'repin', text: workflow('main', '1.2.3', false, undefined, undefined, true), from: '0.8.10', runner: true });
+  });
+
+  it("keeps a runner of the client's own, wherever under with: it is, and adds none beside it (#783)", () => {
+    const own = workflow('main', '1.2.2', true).replace(`      niyam-ref: v1.2.2\n${RUNNER_LINE}\n`, '      niyam-ref: v1.2.2\n      runner: self-hosted\n');
+    assert.deepEqual(workflowUpdate(own, 'main', '1.2.3', true), { kind: 'repin', text: own.replaceAll('1.2.2', '1.2.3'), from: '1.2.2' });
+    const first = noRunner(workflow('main', '1.2.2', true)).replace('    with:\n      niyam-ref: v1.2.2\n', '    with:\n      runner: self-hosted\n      niyam-ref: v1.2.2\n');
+    const update = workflowUpdate(first, 'main', '1.2.3', true);
+    assert.ok(update.kind === 'repin' && update.runner);
+    assert.equal(update.text.split('runner: self-hosted').length, 2, "the client's runner stays");
+    assert.equal(update.text.split(RUNNER_LINE).length, 4, "onboard's on the three other jobs alone");
+    assert.equal((parse(update.text) as { jobs: { niyam: { with: Record<string, string> } } }).jobs.niyam.with.runner, 'self-hosted');
+    // After a blank line under with:, still the job's own.
+    const spaced = noRunner(workflow('main', '1.2.2', false)).replace('      niyam-ref: v1.2.2\n', '      niyam-ref: v1.2.2\n\n      runner: self-hosted\n');
+    const kept = workflowUpdate(spaced, 'main', '1.2.3', false);
+    assert.ok(kept.kind === 'repin');
+    assert.equal(kept.text.split('runner:').length, 5, 'one runner a job, the first its own');
+    assert.equal((parse(kept.text) as { jobs: { niyam: { with: Record<string, string> } } }).jobs.niyam.with.runner, 'self-hosted');
+    // A job of the client's own, with a with: block and no niyam-ref, is left as it is; so is text that only names them.
+    const job = '\n  own:\n    uses: ./.github/workflows/other.yml\n    with:\n      notes: >-\n        runner: named in text,\n        niyam-ref: too\n      other: x\n';
+    const mixed = workflowUpdate(`${noRunner(workflow('main', '1.2.2', false))}${job}`, 'main', '1.2.3', false);
+    assert.deepEqual(mixed, { kind: 'repin', text: `${workflow('main', '1.2.3', false)}${job}`, from: '1.2.2', runner: true });
+    const named = noRunner(workflow('main', '1.2.2', false)).replace('    with:\n      niyam-ref: v1.2.2\n', '    with:\n      notes: >-\n        runner: named in text,\n        niyam-ref: too\n      niyam-ref: v1.2.2\n');
+    const read = workflowUpdate(named, 'main', '1.2.3', false);
+    assert.ok(read.kind === 'repin' && read.runner);
+    assert.ok(read.text.includes(`        niyam-ref: too\n      niyam-ref: v1.2.3\n${RUNNER_LINE}\n`), read.text);
+    // A quoted niyam-ref moves too, its quotes kept, and gains the runner.
+    const quoted = workflowUpdate(noRunner(workflow('main', '1.2.2', false)).replace('      niyam-ref: v1.2.2\n', "      niyam-ref: 'v1.2.2'\n"), 'main', '1.2.3', false);
+    assert.ok(quoted.kind === 'repin' && quoted.runner);
+    assert.ok(quoted.text.includes(`      niyam-ref: 'v1.2.3'\n${RUNNER_LINE}\n`), quoted.text);
+    // A whitespace-only line there too.
+    const blank = workflowUpdate(spaced.replace('v1.2.2\n\n      runner', 'v1.2.2\n  \t\n      runner'), 'main', '1.2.3', false);
+    assert.ok(blank.kind === 'repin');
+    assert.equal(blank.text.split('runner:').length, 5, 'one runner a job, the first its own');
+  });
+
   it('moves the pins of a split workflow, quoted or not, and nothing else', () => {
     const before = workflow('main', '0.5.2', true)
       .replace("branches: [\"main\"]", "branches: ['main']")
@@ -3309,8 +3397,8 @@ describe('workflowUpdate', () => {
 
   it("sets each job's Figma secrets to what figma needs, leaving secrets of the client's own", () => {
     const older = workflow('main', '0.5.4', false).replaceAll(
-      '      niyam-ref: v0.5.4\n',
-      '      niyam-ref: v0.5.4\n    secrets:\n      FIGMA_TOKEN: ${{ secrets.FIGMA_TOKEN }}\n',
+      `      niyam-ref: v0.5.4\n${RUNNER_LINE}\n`,
+      `      niyam-ref: v0.5.4\n${RUNNER_LINE}\n    secrets:\n      FIGMA_TOKEN: \${{ secrets.FIGMA_TOKEN }}\n`,
     );
     assert.deepEqual(workflowUpdate(older, 'main', '0.5.5', true), { kind: 'repin', text: workflow('main', '0.5.5', true), from: '0.5.4', secrets: true });
     assert.deepEqual(workflowUpdate(older, 'main', '0.5.5', false), { kind: 'repin', text: workflow('main', '0.5.5', false), from: '0.5.4', secrets: true });
@@ -3330,7 +3418,7 @@ describe('workflowUpdate', () => {
     assert.ok(both.includes(`    secrets:\n      FIGMA_TOKEN: \${{ secrets.FIGMA_TOKEN }}\n      FIGMA_LIBRARY: \${{ secrets.FIGMA_LIBRARY }}\n${BOARD_LINES}\n  # The weekly run alone`));
     const boardOnly = workflow('main', '0.5.5', false, undefined, undefined, true);
     assert.equal(boardOnly.match(/^ {4}secrets:$/gm)?.length, 1, 'no Figma secrets, so only the niyam job has a block');
-    assert.ok(boardOnly.includes(`      niyam-ref: v0.5.5\n    secrets:\n${BOARD_LINES}\n  # The weekly run alone`));
+    assert.ok(boardOnly.includes(`      niyam-ref: v0.5.5\n${RUNNER_LINE}\n    secrets:\n${BOARD_LINES}\n  # The weekly run alone`));
 
     // An upgrade from a Figma-only workflow adds the board app's lines and moves the pins, so the shared checks it calls declare them.
     assert.deepEqual(workflowUpdate(workflow('main', '0.5.4', true), 'main', '0.5.5', true, undefined, undefined, true), { kind: 'repin', text: both, from: '0.5.4', board: true });
@@ -3344,7 +3432,8 @@ describe('workflowUpdate', () => {
     const own = workflow('main', '0.5.4', true).replace('FIGMA_LIBRARY: ${{ secrets.FIGMA_LIBRARY }}\n', 'FIGMA_LIBRARY: ${{ secrets.FIGMA_LIBRARY }}\n      OTHER: ${{ secrets.OTHER }}\n');
     const kept = workflowUpdate(own, 'main', '0.5.5', true, undefined, undefined, true);
     assert.ok(kept.kind === 'repin' && !kept.board && kept.text.includes('      OTHER: ${{ secrets.OTHER }}\n\n  # The weekly run alone'), 'the niyam job kept its own block');
-    const inherit = workflow('main', '0.5.4', false).replace('      niyam-ref: v0.5.4\n\n  # The weekly run alone', '      niyam-ref: v0.5.4\n    secrets: inherit\n\n  # The weekly run alone');
+    const inherit = workflow('main', '0.5.4', false).replace(`      niyam-ref: v0.5.4\n${RUNNER_LINE}\n\n  # The weekly run alone`, `      niyam-ref: v0.5.4\n${RUNNER_LINE}\n    secrets: inherit\n\n  # The weekly run alone`);
+    assert.notEqual(inherit, workflow('main', '0.5.4', false));
     const inherited = workflowUpdate(inherit, 'main', '0.5.5', false, undefined, undefined, true);
     assert.ok(inherited.kind === 'repin' && !inherited.board && inherited.text.includes('    secrets: inherit\n') && !inherited.text.includes('NIYAM_BOARD_APP_ID'));
   });
@@ -3581,7 +3670,7 @@ describe('workflowUpdate', () => {
 
   it('replaces a workflow it does not recognise, a split one with a pin missing included', () => {
     assert.deepEqual(workflowUpdate('old', 'main', '0.5.3', true), { kind: 'replace', text: workflow('main', '0.5.3', true) });
-    const halfPinned = workflow('main', '0.5.2', true).replace(/\n {4}with:\n {6}niyam-ref: v0\.5\.2\n {4}secrets:/, '\n    secrets:');
+    const halfPinned = workflow('main', '0.5.2', true).replace(/\n {4}with:\n {6}niyam-ref: v0\.5\.2\n {6}runner: [^\n]*\n {4}secrets:/, '\n    secrets:');
     assert.equal(workflowPins(halfPinned).length, 7);
     assert.equal(workflowUpdate(halfPinned, 'main', '0.5.3', true).kind, 'replace');
     const changed = twoJobs('0.5.2', true).replace("github.event_name == 'pull_request' || github.event_name == 'push'", "github.event_name == 'push'");
@@ -3958,13 +4047,13 @@ describe("the shared Guard's caller (#470)", () => {
   });
 
   it("adds the queue-draft skip to a caller from before it, saying so, and reads that caller as onboard's (#685)", async () => {
-    assert.deepEqual(await callerAt(CALLER_0720), { version: '0.7.20', branch: 'main', older: true });
-    assert.equal(guardCaller('main', '0.7.20', true), CALLER_0720, 'older is the caller 0.7.20 wrote');
-    assert.deepEqual(await callerAt(guardCaller('trunk', v, true)), { version: v, branch: 'trunk', older: true });
-    const pinned = callerUpdate(CALLER_0720, { version: '0.7.20', branch: 'main', older: true }, 'main', v);
-    assert.deepEqual(pinned, { kind: 'repin', text: CALLER_FILE, from: '0.7.20', drafts: true });
-    assert.equal(pinned.kind === 'repin' && callerDetail(pinned, v), `pin → v${v}, skips Mergify's queue-draft edits`);
-    const at = guardCaller('main', v, true);
+    assert.deepEqual(await callerAt(CALLER_0720), { version: '0.7.20', branch: 'main', older: true, runnerless: true });
+    assert.equal(guardCaller('main', '0.7.20', 'drafts'), CALLER_0720, 'older is the caller 0.7.20 wrote');
+    assert.deepEqual(await callerAt(guardCaller('trunk', v, 'drafts')), { version: v, branch: 'trunk', older: true, runnerless: true });
+    const pinned = callerUpdate(CALLER_0720, { version: '0.7.20', branch: 'main', older: true, runnerless: true }, 'main', v);
+    assert.deepEqual(pinned, { kind: 'repin', text: CALLER_FILE, from: '0.7.20', drafts: true, runner: true });
+    assert.equal(pinned.kind === 'repin' && callerDetail(pinned, v), `pin → v${v}, skips Mergify's queue-draft edits, runner from NIYAM_RUNNER`);
+    const at = guardCaller('main', v, 'drafts');
     const same = callerUpdate(at, { version: v, branch: 'main', older: true }, 'main', v);
     assert.deepEqual(same, { kind: 'repin', text: CALLER_FILE, drafts: true });
     assert.equal(same.kind === 'repin' && callerDetail(same, v), "skips Mergify's queue-draft edits");
@@ -3974,21 +4063,57 @@ describe("the shared Guard's caller (#470)", () => {
     );
 
     const sys = onboarded(v);
-    sys.files.set(WORKFLOW, beforeDrafts(full('main', '0.7.20')));
+    sys.files.set(WORKFLOW, noRunner(beforeDrafts(full('main', '0.7.20'))));
     sys.files.set(CALLER, CALLER_0720);
     const { code, out } = await run(sys, []);
     assert.equal(code, 0, out.join('\n'));
     const plan = planned(out, 'Pull request');
-    assert.ok(plan.includes(`workflow: pins → v${v}, skips Mergify's queue-draft edits`), plan.join('\n'));
-    assert.ok(plan.includes(`guard caller: pin → v${v}, skips Mergify's queue-draft edits`), plan.join('\n'));
+    assert.ok(plan.includes(`workflow: pins → v${v}, skips Mergify's queue-draft edits, runner from NIYAM_RUNNER`), plan.join('\n'));
+    assert.ok(plan.includes(`guard caller: pin → v${v}, skips Mergify's queue-draft edits, runner from NIYAM_RUNNER`), plan.join('\n'));
     assert.equal(repo(sys).get(WORKFLOW), full('main', v));
     assert.equal(repo(sys).get(CALLER), CALLER_FILE);
     const body = opened(sys)?.body ?? '';
-    assert.ok(body.includes(`\n- \`${WORKFLOW_PATH}\`: in ${WORKFLOW_PATH}, move the version pins from v0.7.20 to v${v} and ${DRAFTS_WHAT}, leaving the rest as it is\n`), body);
+    assert.ok(body.includes(`\n- \`${WORKFLOW_PATH}\`: in ${WORKFLOW_PATH}, move the version pins from v0.7.20 to v${v} and ${DRAFTS_WHAT} and ${RUNNER_WHAT}, leaving the rest as it is\n`), body);
     assert.ok(
-      body.includes(`\n- \`${GUARD_CALLER_PATH}\`: in ${GUARD_CALLER_PATH}, the shared Guard's caller, move its pin from v0.7.20 to v${v} and skip an edit of Mergify's queue draft that changes no title or base, so the draft's last niyam-guard / judge at its head stands\n`),
+      body.includes(
+        `\n- \`${GUARD_CALLER_PATH}\`: in ${GUARD_CALLER_PATH}, the shared Guard's caller, move its pin from v0.7.20 to v${v} and skip an edit of Mergify's queue draft that changes no title or base, so the draft's last niyam-guard / judge at its head stands and run the shared Guard on the runner the repository variable NIYAM_RUNNER names, else ubuntu-latest, as before\n`,
+      ),
       body,
     );
+  });
+
+  it("moves a client from 0.8.10, its workflow and caller each gaining the runner NIYAM_RUNNER names, and says so (#783)", async () => {
+    assert.equal(CALLER_0810, guardCaller('main', '0.8.10', 'runner'));
+    // 0.8.10's files, at a release before this CLI's whatever it is.
+    const sys = onboarded(v);
+    sys.files.set(WORKFLOW, noRunner(full('main', '0.0.1')));
+    sys.files.set(CALLER, CALLER_0810.replace('@v0.8.10', '@v0.0.1'));
+    const { code, out } = await run(sys, []);
+    assert.equal(code, 0, out.join('\n'));
+    const plan = planned(out, 'Pull request');
+    assert.ok(plan.includes(`workflow: pins → v${v}, runner from NIYAM_RUNNER`), plan.join('\n'));
+    assert.ok(plan.includes(`guard caller: pin → v${v}, runner from NIYAM_RUNNER`), plan.join('\n'));
+    assert.equal(repo(sys).get(WORKFLOW), full('main', v));
+    assert.equal(repo(sys).get(CALLER), CALLER_FILE);
+    const body = opened(sys)?.body ?? '';
+    assert.ok(body.includes(`\n- \`${WORKFLOW_PATH}\`: in ${WORKFLOW_PATH}, move the version pins from v0.0.1 to v${v} and ${RUNNER_WHAT}, leaving the rest as it is\n`), body);
+    assert.ok(
+      body.includes(`\n- \`${GUARD_CALLER_PATH}\`: in ${GUARD_CALLER_PATH}, the shared Guard's caller, move its pin from v0.0.1 to v${v} and run the shared Guard on the runner the repository variable NIYAM_RUNNER names, else ubuntu-latest, as before\n`),
+      body,
+    );
+    // At the same release, as onboard at 0.8.10 left them: the runner alone.
+    const same = onboarded(v);
+    same.files.set(WORKFLOW, noRunner(full('main', v)));
+    same.files.set(CALLER, guardCaller('main', v, 'runner'));
+    const samePlan = planned((await run(same, [])).out, 'Pull request');
+    assert.ok(samePlan.includes('workflow: runner from NIYAM_RUNNER') && samePlan.includes('guard caller: runner from NIYAM_RUNNER'), samePlan.join('\n'));
+    assert.equal(repo(same).get(CALLER), CALLER_FILE);
+    // Run again on what it wrote: nothing more to do.
+    const again = onboarded(v);
+    again.files.set(WORKFLOW, full('main', v));
+    again.files.set(CALLER, CALLER_FILE);
+    assert.equal((await run(again, [])).code, 0);
+    assert.equal(opened(again), undefined, 'no pull request: the runner is there already');
   });
 
   it("writes a branch YAML would read as another value quoted, and the caller's header names no release", async () => {
@@ -4010,7 +4135,11 @@ describe("the shared Guard's caller (#470)", () => {
       const skip =
         "${{ !(github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base && github.event.pull_request.user.login == 'mergify[bot]' && github.event.pull_request.user.type == 'Bot' && " +
         "startsWith(github.event.pull_request.head.ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository && !contains(github.event.pull_request.title, ' pull requests ahead')) }}";
-      assert.deepEqual(doc.jobs, { 'niyam-guard': { name: 'niyam-guard', if: skip, permissions: read, uses: `veda-hq/niyam/.github/workflows/shared-guard.yml@v${v}` } });
+      // with: passes the runner alone, and there are no steps (#783): isCaller reads only the trigger, uses: and that there
+      // are no steps, so it takes the caller.
+      assert.deepEqual(doc.jobs, {
+        'niyam-guard': { name: 'niyam-guard', if: skip, permissions: read, uses: `veda-hq/niyam/.github/workflows/shared-guard.yml@v${v}`, with: { runner: "${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}" } },
+      });
       assert.ok(guardCaller(branch, v).includes("    name: niyam-guard\n    # Not on an edit of Mergify's queue draft that changes no title or base: its head's runs stand (veda-hq/niyam#685).\n    if: >-\n      ${{ !(github.event.action"));
       assert.match(doc.jobs['niyam-guard']?.uses as string, /^veda-hq\/niyam\/\.github\/workflows\/shared-guard\.yml@(v\d+\.\d+\.\d+|[0-9a-f]{40})$/);
       assert.equal(`${doc.jobs['niyam-guard']?.name as string} / judge`, CALLER_CHECK);

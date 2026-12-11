@@ -14,6 +14,8 @@ name: niyam guard
 #       if: not an edit of Mergify's queue draft that changes no title or base
 #       permissions: { contents: read, pull-requests: read, issues: read }
 #       uses: veda-hq/niyam/.github/workflows/shared-guard.yml@vX.Y.Z
+#       with:
+#         runner: ${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}
 #
 # so its check is `niyam-guard / judge`. pull_request_target, so GitHub runs
 # the caller from the default branch, never the pull request. This job runs
@@ -24,6 +26,13 @@ name: niyam guard
 # that reports its own check, in niyam as in every client.
 on:
   workflow_call:
+    inputs:
+      # The judge runs on the runner the caller names: a self-hosted one puts it on a machine the client controls,
+      # as the client's own workflows already are (#783). It decides nothing else.
+      runner:
+        description: The runner label the judge runs on
+        type: string
+        default: ubuntu-latest
 
 # No workflow-wide permissions: GitHub refuses a whole run when a called
 # workflow asks for more than the calling job grants. The job says its own.
@@ -34,7 +43,7 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     # Its own group, not guard.yml's guard-<number>, so niyam's two Guards do not cancel each other while both run.
     # A pull request's newer run cancels its older one, except on Mergify's merge-queue draft, where each run has a

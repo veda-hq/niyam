@@ -2928,3 +2928,24 @@
   - Settings skips the hourly cron; pull requests, pushes and the weekly run
     still check the caller's `niyam-ref`. No other job is renamed, and no
     client workflow changes.
+- **2026-12-11 — Record: a client's niyam jobs run on the runner it names
+  (Work item #782, slice #783).** `checks.yml` and `shared-guard.yml`
+  hard-coded `ubuntu-latest`, so a private client whose CI runs on other
+  runners paid GitHub for every niyam job. GitHub billed athya-hq $74.75 for
+  Actions in 1–11 December 2026.
+  - Both take a `runner` input, default `ubuntu-latest`, and every job runs
+    on it. `onboard` passes `${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}`
+    from every caller job, so the repository variable moves the jobs with no
+    pull request. GitHub's contexts table allows `vars` in a caller's
+    `with:` and `inputs` in `runs-on` (read 11 December 2026).
+  - The line goes right under `niyam-ref:`, and `SECRETS_AFTER_REF` takes it
+    there without backtracking over it, so an older secrets block after it
+    is still read as one. A re-pin adds it to each job's `with:` that has
+    `niyam-ref:` and no `runner:`, in every shape it handles (4, 6 or 8
+    pins), and keeps a runner the client set by hand.
+  - The shared Guard's caller passes the same `with:`. Guard's `isCaller`
+    reads only the trigger, `uses:` and that there are no steps, so it takes
+    the caller as before; `callerAt` reads 0.8.10's caller as onboard's,
+    without the runner (`runnerless`), and a re-pin adds it.
+  - The judge then runs on the client's runner: a self-hosted one puts it on
+    a machine the client controls, as the README says.

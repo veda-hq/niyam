@@ -14,6 +14,12 @@ on:
         description: The niyam release the caller pins, which must be the one its uses line names
         type: string
         default: ''
+      # onboard passes ${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}, so a client moves its niyam jobs by setting the
+      # repository variable NIYAM_RUNNER, and back by deleting it (#783).
+      runner:
+        description: The runner label every job here runs on
+        type: string
+        default: ubuntu-latest
     secrets:
       FIGMA_TOKEN:
         description: A Figma token that reads the design library and the frames states link
@@ -43,7 +49,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,7 +118,7 @@ jobs:
       issues: read
       pull-requests: read
     if: github.event_name == 'pull_request' && github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
       # The settings come from the base branch: a pull request cannot rename the agent it is checked against.
@@ -142,7 +148,7 @@ jobs:
       issues: read
       pull-requests: read
     if: github.event_name == 'pull_request' && github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
       # The settings come from the base branch, as in PR identity.
@@ -171,7 +177,7 @@ jobs:
       issues: read
       pull-requests: read
     if: github.event_name == 'pull_request' && github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
       # The settings come from the base branch, as in PR identity.
@@ -202,7 +208,7 @@ jobs:
       github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged &&
       github.event.pull_request.base.ref == github.event.repository.default_branch &&
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     # The caller's permissions: the client's merged job grants issues: write.
     steps:
@@ -240,7 +246,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     env:
       BOARD_APP_ID: ${{ secrets.NIYAM_BOARD_APP_ID }}
@@ -285,7 +291,7 @@ jobs:
     concurrency:
       group: niyam-decisions-${{ github.repository }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     # Checks stop starting after 45 minutes; the rest wait for next week.
     timeout-minutes: 60
     # The caller's permissions: the client's weekly job grants issues: write.
@@ -316,7 +322,7 @@ jobs:
     if: >-
       github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'reopened'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     # The caller's permissions: the client's niyam-asks job grants issues and pull-requests write, its weekly job issues write.
     steps:
@@ -342,7 +348,7 @@ jobs:
     # An issue opened or reopened with no type gets the work model's. Issue events never come from a fork.
     # GitHub starts no run for an issue a workflow's own token opens, so the Hourly job's sweep types those.
     if: github.event_name == 'issues' && (github.event.action == 'opened' || github.event.action == 'reopened')
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     # The caller's permissions: the client's niyam-asks job grants issues: write, which sets an issue's type.
     steps:
@@ -374,7 +380,7 @@ jobs:
     concurrency:
       group: niyam-work-done-${{ github.repository }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     # The caller's permissions: the client's weekly job grants issues: write on workflow_dispatch.
     steps:
@@ -405,7 +411,7 @@ jobs:
     concurrency:
       group: niyam-work-done-${{ github.repository }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     # The caller's permissions: the client's niyam-asks job grants issues and pull-requests write.
     steps:
