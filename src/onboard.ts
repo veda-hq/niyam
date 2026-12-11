@@ -45,7 +45,7 @@ import {
   remoteFile,
 } from './onboard-pull.ts';
 import { SIGNING_KEY_VAR, cloudRepoScript, cloudScriptVersion, releaseSha256 } from './cloud.ts';
-import { GUARD_CALLER_PATH, callerAt, callerIsOnboards, callerPins, callerDetail, callerUpdate, callerWhat, policySteps } from './guard-caller.ts';
+import { GUARD_CALLER_PATH, RUNNER_LINE, callerAt, callerIsOnboards, callerPins, callerDetail, callerUpdate, callerWhat, policySteps } from './guard-caller.ts';
 import { skipQueueDraftEdit } from './queue-draft.ts';
 import { CLOUD_KEY_TITLE, cloudKeyRefusal, listedKeys, makeCloudKey, pasteLines } from './cloud-key.ts';
 import { newKey, publicLine } from './sshsig.ts';
@@ -734,11 +734,29 @@ function secretsOf(id: string | undefined, { figma, board }: Passed): string[] {
 /** A secret onboard writes, by name, as a line of a job's block. */
 const OWN_SECRET = String.raw`(?:FIGMA_(?:TOKEN|LIBRARY)|NIYAM_BOARD_APP_(?:ID|KEY))`;
 /**
- * A job's `niyam-ref` line and the block of onboard's secrets after it, as
- * any release writes it, or the line alone when no secrets follow: a block
- * with secrets of the client's own, or `secrets: inherit`, is left as it is.
+ * A job's `niyam-ref` line, with the `runner` line after it where there is
+ * one, and the block of onboard's secrets after them, as any release writes
+ * it, or the lines alone when no secrets follow: a block with secrets of the
+ * client's own, or `secrets: inherit`, is left as it is. A `runner` line
+ * there is always taken, never backtracked over, so a block it is before is
+ * never read as no block.
  */
-const SECRETS_AFTER_REF = new RegExp(String.raw`^( {6}niyam-ref:[^\n]*\n)(?: {4}secrets:\n(?: {6}${OWN_SECRET}: \$\{\{ secrets\.${OWN_SECRET} \}\}\n)+(?! {6})|(?! {4}secrets:))`, 'gm');
+const SECRETS_AFTER_REF = new RegExp(String.raw`^( {6}niyam-ref:[^\n]*\n(?: {6}runner:[^\n]*\n|(?! {6}runner:)))(?: {4}secrets:\n(?: {6}${OWN_SECRET}: \$\{\{ secrets\.${OWN_SECRET} \}\}\n)+(?! {6})|(?! {4}secrets:))`, 'gm');
+
+/** A job's `with:` block: the line, and the lines under it indented six. */
+const WITH_BLOCK = /^ {4}with:\n((?: {6}[^\n]*(?:\n|$))+)/gm;
+
+/**
+ * `text` with RUNNER_LINE after the `niyam-ref` line of each job that passes
+ * one and no `runner` (#783): every job releases before 0.8.11 wrote. A job
+ * that passes a runner of its own keeps it.
+ */
+function withRunner(text: string): string {
+  // A block with no niyam-ref line, a job of the client's own, is left as it is by the inner replace itself.
+  return text.replace(WITH_BLOCK, (block: string, body: string) =>
+    /^ {6}runner:/m.test(body) ? block : block.replace(/^( {6}niyam-ref:[^\n]*)(\n|$)/m, (_, ref: string, end: string) => `${ref}\n${RUNNER_LINE}${end}`),
+  );
+}
 
 /**
  * The id of the job whose lines run through `offset` in workflow `text`: the
@@ -769,6 +787,7 @@ function callChecks(version: string, secrets: string[]): string[] {
     `    uses: ${PRODUCT}/.github/workflows/checks.yml@v${version}`,
     '    with:',
     `      ${REF_INPUT}: v${version}`,
+    RUNNER_LINE,
     ...secrets,
   ];
 }
@@ -853,7 +872,7 @@ function flowScalar(value: string, quote: string): string {
 export type WorkflowUpdate =
   | { kind: 'same' }
   | { kind: 'write' | 'replace'; text: string; from?: string }
-  | { kind: 'repin'; text: string; from?: string; branch?: string; schedule?: string; secrets?: true; board?: true; merged?: true; asks?: true; authors?: true; types?: true; drafts?: true };
+  | { kind: 'repin'; text: string; from?: string; branch?: string; schedule?: string; secrets?: true; board?: true; merged?: true; asks?: true; authors?: true; types?: true; drafts?: true; runner?: true };
 
 /**
  * What onboard does with the client's workflow: write it, or, in a workflow
@@ -926,7 +945,10 @@ function repinned(before: string, branch: string, version: string, figma: boolea
     // Before 0.7.22 the read-only job judged every edit of Mergify's queue draft (veda-hq/niyam#685).
     const olderReadOnly = `\n${OLDER_READ_ONLY_IF}\n`;
     const drafts = typed.split(olderReadOnly).length === 2;
-    const pinned = typed
+    // Before 0.8.11 no job passed the runner (#783).
+    const run = withRunner(typed);
+    const runner = run !== typed;
+    const pinned = run
       .replace(olderReadOnly, () => `\n${READ_ONLY_IF}\n`)
       .replace(OLDER_ASKS_COMMENT_IF.join('\n'), ASKS_COMMENT_IF.join('\n'))
       .replace(CHECKS_PIN, () => `${PRODUCT}/.github/workflows/checks.yml@v${version}`)
@@ -963,6 +985,7 @@ function repinned(before: string, branch: string, version: string, figma: boolea
       ...(authors ? { authors: true as const } : {}),
       ...(types ? { types: true as const } : {}),
       ...(drafts ? { drafts: true as const } : {}),
+      ...(runner ? { runner: true as const } : {}),
     };
   }
   return { kind: 'replace', text: wanted };
@@ -1471,6 +1494,7 @@ function workflowDetail(update: Exclude<WorkflowUpdate, { kind: 'same' }>, versi
       ...(update.authors ? ['needs-owner job only for owners, members and collaborators'] : []),
       ...(update.types ? ['issue types for new issues'] : []),
       ...(update.drafts ? ["skips Mergify's queue-draft edits"] : []),
+      ...(update.runner ? ['runner from NIYAM_RUNNER'] : []),
     ].join(', ') || `header → v${version}`
   );
 }
@@ -1496,6 +1520,7 @@ function workflowWhat(update: Exclude<WorkflowUpdate, { kind: 'same' }>, version
     ...(update.authors ? ['start the needs-owner job only on a comment by the owner, a member or a collaborator'] : []),
     ...(update.types ? ["start the needs-owner job when an issue is opened or reopened too, which gives one with no type the work model's"] : []),
     ...(update.drafts ? ["skip the pull request job on an edit of Mergify's queue draft that changes no title or base, so the draft's last niyam checks at its head stand"] : []),
+    ...(update.runner ? ["run each job on the runner the repository variable NIYAM_RUNNER names, else ubuntu-latest, as before"] : []),
   ];
   return `in ${file}, ${parts.join(' and ') || `set the version in its header comment to v${version}`}, leaving the rest as it is`;
 }

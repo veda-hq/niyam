@@ -467,7 +467,8 @@ on any platform without a token store, `niyam env` prints the lock alone.
    `pull_request_target` on pull requests to the default branch, read-only,
    its one job `niyam-guard` only calling
    `veda-hq/niyam/.github/workflows/shared-guard.yml` at the release
-   `niyam.yml` pins, so its check is `niyam-guard / judge`. A run again moves
+   `niyam.yml` pins, passing it the runner alone (see Choosing the runner
+   below), so its check is `niyam-guard / judge`. A run again moves
    its pin with the rest, and its branch when the default branch changes.
    `onboard` rewrites a caller it wrote, even one edited by hand, so long as
    its header is still `onboard`'s. Where the repo has a `niyam-guard.yml`
@@ -2085,8 +2086,8 @@ none, within the time the first ask had. When GitHub refuses a read for its
 rate limit (403 or 429 with `x-ratelimit-remaining: 0`), onboard names the
 limit, and when it resets if GitHub sends a valid `x-ratelimit-reset`.
 Each job writes the pin twice, `checks.yml@vX.Y.Z` and, two lines
-below it under `with:`, `niyam-ref: vX.Y.Z`, the one input `checks.yml`
-declares; GitHub refuses a caller that passes an input the called workflow
+below it under `with:`, `niyam-ref: vX.Y.Z`, one of the two inputs
+`checks.yml` declares, beside `runner` (see Choosing the runner); GitHub refuses a caller that passes an input the called workflow
 does not declare, `process-rules-ref` too since P-57. Every job of
 `checks.yml` runs the CLI from the commit it was called at (GitHub's
 `job.workflow_sha`), so the checks and the CLI are always one release; on
@@ -2105,6 +2106,28 @@ grants, and before v0.5.4 `checks.yml` asked for `issues: write` itself. The hoo
 launcher `machine` writes, else `niyam` from the `PATH`; without
 either the session-start hook tells the session to stop, and the guard refuses
 `gh` and `git`. Run `machine` again after removing the node it names.
+
+**Choosing the runner.** Every job `onboard` writes, in `niyam.yml` and
+in `niyam-guard.yml`, passes the shared workflow
+`runner: ${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}` under its `with:`,
+and every job of `checks.yml` and `shared-guard.yml` runs on that input
+(`runs-on: ${{ inputs.runner }}`, default `ubuntu-latest`), so a caller that
+passes none runs as before (#783). A run again adds the line to each job of
+an older release's files that lacks it, and leaves a `runner:` the client
+set by hand. GitHub bills each job on its own runners a whole minute however
+short, so a private repository whose own CI runs elsewhere moves its niyam
+jobs there by setting the repository variable `NIYAM_RUNNER` to that
+runner's label (Settings → Secrets and variables → Actions → Variables),
+and moves them back by deleting it; neither needs a pull request. The runner
+needs what niyam's jobs use on `ubuntu-latest`: bash, `jq` and `git`,
+Node 24 through `actions/setup-node`, pnpm through `pnpm/action-setup`, and
+network access to GitHub. A label no runner serves leaves the required
+checks queued, never failed, until the variable is deleted. The shared
+Guard's `judge` runs there too, so a self-hosted runner puts the judge on a
+machine the client controls. GitHub's contexts table allows `vars` in a
+caller job's `with:` and `inputs` in a called job's `runs-on`
+(https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability,
+read 11 December 2026).
 
 ## Developing
 

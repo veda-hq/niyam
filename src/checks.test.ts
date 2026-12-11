@@ -16,6 +16,8 @@ interface Step {
 
 const CHECKS = readFileSync(new URL('../.github/workflows/checks.yml', import.meta.url), 'utf8');
 const jobs = (parse(CHECKS) as { jobs: Record<string, { steps: Step[] }> }).jobs;
+/** shared-guard.yml, read in the tests that need it. */
+const sharedGuard = (): string => readFileSync(new URL('../.github/workflows/shared-guard.yml', import.meta.url), 'utf8');
 const CALLER = 'example-org/example-app/.github/workflows/niyam.yml@refs/heads/main';
 /** The release each job runs, as checks.yml spells it: niyam-ref, else main. */
 const REF = "inputs.niyam-ref || 'main'";
@@ -103,10 +105,23 @@ describe('checks.yml', () => {
     );
   });
 
-  it('takes niyam-ref alone, and keeps the decisions job on the key every release shares (P-57)', () => {
+  it('runs every job, the shared Guard\'s judge too, on the runner the caller names, else ubuntu-latest (#783)', () => {
+    for (const [file, text] of [
+      ['checks.yml', CHECKS],
+      ['shared-guard.yml', sharedGuard()],
+    ] as const) {
+      const doc = parse(text) as { on: { workflow_call: { inputs: Record<string, unknown> } }; jobs: Record<string, { 'runs-on': string }> };
+      assert.deepEqual(doc.on.workflow_call.inputs.runner, { description: `The runner label ${file === 'checks.yml' ? 'every job here runs' : 'the judge runs'} on`, type: 'string', default: 'ubuntu-latest' }, file);
+      for (const [name, job] of Object.entries(doc.jobs)) assert.equal(job['runs-on'], '${{ inputs.runner }}', `${file}: ${name}`);
+      assert.doesNotMatch(text, /^\s*runs-on: (?!\$\{\{ inputs\.runner \}\}$)/m, `${file}: no job runs on a runner of its own`);
+    }
+    assert.equal(Object.keys(jobs).length, 11, 'every job of checks.yml is held above');
+  });
+
+  it('takes niyam-ref and runner alone, and keeps the decisions job on the key every release shares (P-57)', () => {
     const inputs = (parse(CHECKS) as { on: { workflow_call: { inputs: Record<string, { type: string; default: string }> } } }).on.workflow_call.inputs;
-    assert.deepEqual(Object.keys(inputs), ['niyam-ref']);
-    for (const input of Object.values(inputs)) assert.deepEqual([input.type, input.default], ['string', ''], 'unset is empty, so main is taken');
+    assert.deepEqual(Object.keys(inputs), ['niyam-ref', 'runner']);
+    assert.deepEqual([inputs['niyam-ref']?.type, inputs['niyam-ref']?.default], ['string', ''], 'unset is empty, so main is taken');
     const env = jobs.settings?.steps.find((step) => step.name === 'Check niyam-ref names the release that runs') as Step & { env?: Record<string, string> };
     assert.equal(env.env?.REF, `\${{ ${REF} }}`);
     assert.match(CHECKS, /^ {6}group: niyam-decisions-\$\{\{ github\.repository \}\}$/m);
@@ -116,7 +131,7 @@ describe('checks.yml', () => {
   // actionlint resolves a local reusable workflow's inputs, so callers passing each input lint clean and one
   // passing an input checks.yml does not declare is refused, as GitHub refuses the run. CI lints checks.yml itself.
   const actionlint = spawnSync('actionlint', ['-version'], { encoding: 'utf8' }).status === 0;
-  it('lints clean for a caller passing niyam-ref, and refuses one passing another, the name before P-56 too, with actionlint', { skip: !actionlint && 'actionlint is not installed' }, () => {
+  it('lints clean for a caller passing niyam-ref, or the runner to the checks and the shared Guard, and refuses one passing another, the name before P-56 too, with actionlint', { skip: !actionlint && 'actionlint is not installed' }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'niyam-lint-'));
     try {
       spawnSync('git', ['init', '-q', dir]);
@@ -126,6 +141,11 @@ describe('checks.yml', () => {
       for (const input of ['niyam-ref', 'process-rules-ref', 'other-ref']) {
         writeFileSync(join(dir, `.github/workflows/${input}.yml`), `name: niyam\non: pull_request\njobs:\n  niyam:\n    name: niyam\n    uses: ./.github/workflows/checks.yml\n    with:\n      ${input}: v1.2.3\n`);
       }
+      // The runner as onboard passes it, to the checks and to the shared Guard (#783).
+      const runner = "      runner: ${{ vars.NIYAM_RUNNER || 'ubuntu-latest' }}\n";
+      writeFileSync(join(dir, '.github/workflows/runner.yml'), `name: niyam\non: pull_request\njobs:\n  niyam:\n    name: niyam\n    uses: ./.github/workflows/checks.yml\n    with:\n      niyam-ref: v1.2.3\n${runner}`);
+      writeFileSync(join(dir, '.github/workflows/shared-guard.yml'), sharedGuard());
+      writeFileSync(join(dir, '.github/workflows/guard.yml'), `name: guard\non: pull_request_target\njobs:\n  niyam-guard:\n    name: niyam-guard\n    uses: ./.github/workflows/shared-guard.yml\n    with:\n${runner}`);
       const result = spawnSync('actionlint', ['-format', '{{json .}}'], { cwd: dir, encoding: 'utf8' });
       const errors = (JSON.parse(result.stdout || '[]') as { filepath: string; message: string }[]).map((error) => `${error.filepath.replace(/^.*\.github\/workflows\//, '')}: ${error.message}`);
       assert.equal(errors.length, 2, errors.join('\n'));
