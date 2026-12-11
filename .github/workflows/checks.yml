@@ -133,7 +133,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # Agent commits must be Verified as the agent and pushed by it.
@@ -162,7 +162,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # An agent pull request builds exactly one slice that may be built.
@@ -191,7 +191,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # Off unless figma is on and FIGMA_LIBRARY and FIGMA_TOKEN are set.
@@ -223,7 +223,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # The slice the pull request names is closed, which the Project's Item closed workflow moves to Done on the board,
@@ -262,7 +262,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # A workflow's GITHUB_TOKEN cannot write a Project: the board app's token can, made only where the caller passes
@@ -305,7 +305,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # Each open Decision issue's check; undo issues and labels on GitHub.
@@ -336,7 +336,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: node .niyam/src/cli.ts needs-owner
@@ -362,7 +362,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: node .niyam/src/cli.ts issue-type
@@ -394,7 +394,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: node .niyam/src/cli.ts work-done
@@ -425,7 +425,7 @@ jobs:
           ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
           path: .niyam
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Needs you
