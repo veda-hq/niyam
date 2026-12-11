@@ -3356,6 +3356,12 @@ describe('workflowUpdate', () => {
     assert.equal(update.text.split('runner: self-hosted').length, 2, "the client's runner stays");
     assert.equal(update.text.split(RUNNER_LINE).length, 4, "onboard's on the three other jobs alone");
     assert.equal((parse(update.text) as { jobs: { niyam: { with: Record<string, string> } } }).jobs.niyam.with.runner, 'self-hosted');
+    // After a blank line under with:, still the job's own.
+    const spaced = noRunner(workflow('main', '1.2.2', false)).replace('      niyam-ref: v1.2.2\n', '      niyam-ref: v1.2.2\n\n      runner: self-hosted\n');
+    const kept = workflowUpdate(spaced, 'main', '1.2.3', false);
+    assert.ok(kept.kind === 'repin');
+    assert.equal(kept.text.split('runner:').length, 5, 'one runner a job, the first its own');
+    assert.equal((parse(kept.text) as { jobs: { niyam: { with: Record<string, string> } } }).jobs.niyam.with.runner, 'self-hosted');
   });
 
   it('moves the pins of a split workflow, quoted or not, and nothing else', () => {

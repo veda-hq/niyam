@@ -2124,7 +2124,11 @@ Node 24 through `actions/setup-node`, pnpm through `pnpm/action-setup`, and
 network access to GitHub. A label no runner serves leaves the required
 checks queued, never failed, until the variable is deleted. The shared
 Guard's `judge` runs there too, so a self-hosted runner puts the judge on a
-machine the client controls. GitHub's contexts table allows `vars` in a
+machine the client controls. Point `NIYAM_RUNNER` at a self-hosted runner
+only in a private repository: in a public one a fork's pull request runs the
+workflow as the fork edited it, so it can pick that runner's label and run
+its own code there, which is why GitHub's security hardening guide keeps
+self-hosted runners to private repositories. GitHub's contexts table allows `vars` in a
 caller job's `with:` and `inputs` in a called job's `runs-on`
 (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability,
 read 11 December 2026).
