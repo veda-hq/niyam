@@ -743,8 +743,8 @@ const OWN_SECRET = String.raw`(?:FIGMA_(?:TOKEN|LIBRARY)|NIYAM_BOARD_APP_(?:ID|K
  */
 const SECRETS_AFTER_REF = new RegExp(String.raw`^( {6}niyam-ref:[^\n]*\n(?: {6}runner:[^\n]*\n|(?! {6}runner:)))(?: {4}secrets:\n(?: {6}${OWN_SECRET}: \$\{\{ secrets\.${OWN_SECRET} \}\}\n)+(?! {6})|(?! {4}secrets:))`, 'gm');
 
-/** A job's `with:` block: the line, and the lines under it indented six, blank lines among them. */
-const WITH_BLOCK = /^ {4}with:\n((?:(?: {6}[^\n]*)?(?:\n|$))+)/gm;
+/** A job's `with:` block: the line, and the lines under it indented six, blank or whitespace-only lines among them. */
+const WITH_BLOCK = /^ {4}with:\n((?:(?: {6}[^\n]*|[ \t]*)(?:\n|$))+)/gm;
 
 /**
  * `text` with RUNNER_LINE after the `niyam-ref` line of each job that passes

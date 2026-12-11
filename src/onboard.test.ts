@@ -3362,6 +3362,10 @@ describe('workflowUpdate', () => {
     assert.ok(kept.kind === 'repin');
     assert.equal(kept.text.split('runner:').length, 5, 'one runner a job, the first its own');
     assert.equal((parse(kept.text) as { jobs: { niyam: { with: Record<string, string> } } }).jobs.niyam.with.runner, 'self-hosted');
+    // A whitespace-only line there too.
+    const blank = workflowUpdate(spaced.replace('v1.2.2\n\n      runner', 'v1.2.2\n  \t\n      runner'), 'main', '1.2.3', false);
+    assert.ok(blank.kind === 'repin');
+    assert.equal(blank.text.split('runner:').length, 5, 'one runner a job, the first its own');
   });
 
   it('moves the pins of a split workflow, quoted or not, and nothing else', () => {
