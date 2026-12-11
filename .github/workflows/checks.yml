@@ -399,7 +399,7 @@ jobs:
     name: Hourly
     # The hourly sweep, on the cron the client's niyam-asks job calls these checks on: Needs you, Issue type and Work
     # item done in turn, in one job, since GitHub bills each job a whole minute however short (#784). Each step runs
-    # though an earlier one failed, and the job fails if any did.
+    # even if an earlier one failed, and the job fails if any did.
     if: github.event_name == 'schedule' && github.event.schedule == '41 * * * *'
     # Work item done's group, so the sweep and a run by hand cannot both comment on one Work item.
     concurrency:

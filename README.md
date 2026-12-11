@@ -800,8 +800,8 @@ changes: a client gets the job when its pin moves to a release with it.
 **The hourly sweep is one job.** On the asks job's hourly cron
 (`41 * * * *`) the shared workflow runs one job, Hourly, since GitHub bills
 each job a whole minute however short (#784). It runs `niyam needs-owner`,
-`niyam issue-type` and `niyam work-done` in turn, each though an earlier one
-failed, and fails if any did. It takes Work item done's concurrency group
+`niyam issue-type` and `niyam work-done` in turn, each even if an earlier
+one failed, and fails if any did. It takes Work item done's concurrency group
 (`niyam-work-done-<repository>`, never cancelled), a 10-minute timeout and
 the asks job's permissions. Needs you, Issue type and Work item done run on
 their other triggers alone, and Settings skips the hourly cron: every pull

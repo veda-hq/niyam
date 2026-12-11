@@ -62,7 +62,7 @@ describe('checks.yml', () => {
     assert.equal(CHECKS.match(/secrets\.NIYAM_BOARD_APP_KEY/g)?.length, 1);
   });
 
-  it('runs the hourly sweep as one job, Hourly, each step though an earlier one failed, and keeps every other name (#784)', () => {
+  it('runs the hourly sweep as one job, Hourly, each step even if an earlier one failed, and keeps every other name (#784)', () => {
     type Job = { name: string; if?: string; permissions?: unknown; concurrency?: unknown; 'timeout-minutes': number; steps: (Step & { if?: string; env?: Record<string, string> })[] };
     const all = jobs as unknown as Record<string, Job>;
     const hourly = "github.event_name == 'schedule' && github.event.schedule == '41 * * * *'";
