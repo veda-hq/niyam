@@ -37,6 +37,8 @@ on:
 jobs:
   settings:
     name: Settings
+    # Not on the hourly sweep's cron: every pull request, push and weekly run still checks the caller's niyam-ref.
+    if: github.event_name != 'schedule' || github.event.schedule != '41 * * * *'
     permissions:
       contents: read
       issues: read
@@ -308,13 +310,12 @@ jobs:
   needs-owner:
     name: Needs you
     # An agent's ask labels its issue needs-owner; the owner's approved label or Decision: comment takes it off at once,
-    # and the hourly sweep, or a run by hand, takes it off where the owner 👍'd the latest ask, and off every closed issue.
+    # and a run by hand, or the Hourly job's sweep, takes it off where the owner 👍'd the latest ask, and off every closed issue.
     # A reopened issue is labelled again where an ask on it still waits. A caller written by onboard at 0.6.4 or later
     # passes reopened, and onboard adds it to an older caller as it moves the pin; a pin moved by hand may lack it.
     if: >-
       github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'reopened')) ||
-      (github.event_name == 'schedule' && github.event.schedule == '41 * * * *')
+      (github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'reopened'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The caller's permissions: the client's niyam-asks job grants issues and pull-requests write, its weekly job issues write.
@@ -339,14 +340,11 @@ jobs:
   issue-type:
     name: Issue type
     # An issue opened or reopened with no type gets the work model's. Issue events never come from a fork.
-    # GitHub starts no run for an issue a workflow's own token opens, so the hourly sweep types those.
-    if: >-
-      (github.event_name == 'issues' && (github.event.action == 'opened' || github.event.action == 'reopened')) ||
-      (github.event_name == 'schedule' && github.event.schedule == '41 * * * *')
+    # GitHub starts no run for an issue a workflow's own token opens, so the Hourly job's sweep types those.
+    if: github.event_name == 'issues' && (github.event.action == 'opened' || github.event.action == 'reopened')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # The caller's permissions: the client's niyam-asks job grants issues: write, which sets an issue's type,
-    # on these events and the hourly cron alike.
+    # The caller's permissions: the client's niyam-asks job grants issues: write, which sets an issue's type.
     steps:
       # The settings come from the default branch: an issue cannot rename the Approvals issue it is judged against.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -368,17 +366,17 @@ jobs:
   work-done:
     name: Work item done
     # A Work item whose spec says its slices are all filed closes once every one of them is closed (#655). Slice done
-    # closes it at a merge; this sweep catches a last slice closed by hand, dropped, or closed from another repository.
-    # A close made with a workflow's GITHUB_TOKEN starts no run, so no issues: closed event could.
-    if: (github.event_name == 'schedule' && github.event.schedule == '41 * * * *') || github.event_name == 'workflow_dispatch'
+    # closes it at a merge; this run by hand, and the Hourly job's sweep, catch a last slice closed by hand, dropped, or
+    # closed from another repository. A close made with a workflow's GITHUB_TOKEN starts no run, so no issues: closed
+    # event could.
+    if: github.event_name == 'workflow_dispatch'
     # One run at a time, so two cannot both comment on one Work item.
     concurrency:
       group: niyam-work-done-${{ github.repository }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # The caller's permissions: the client's niyam-asks job grants issues: write on the hourly cron, its weekly job on
-    # workflow_dispatch.
+    # The caller's permissions: the client's weekly job grants issues: write on workflow_dispatch.
     steps:
       # The settings come from the default branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -394,5 +392,48 @@ jobs:
         with:
           node-version: 24
       - run: node .niyam/src/cli.ts work-done
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  hourly:
+    name: Hourly
+    # The hourly sweep, on the cron the client's niyam-asks job calls these checks on: Needs you, Issue type and Work
+    # item done in turn, in one job, since GitHub bills each job a whole minute however short (#784). Each step runs
+    # though an earlier one failed, and the job fails if any did.
+    if: github.event_name == 'schedule' && github.event.schedule == '41 * * * *'
+    # Work item done's group, so the sweep and a run by hand cannot both comment on one Work item.
+    concurrency:
+      group: niyam-work-done-${{ github.repository }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The caller's permissions: the client's niyam-asks job grants issues and pull-requests write.
+    steps:
+      # The settings come from the default branch, as in the three jobs it runs for.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository || 'veda-hq/niyam' }}
+          ref: ${{ job.workflow_sha || inputs.niyam-ref || 'main' }}
+          path: .niyam
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Needs you
+        if: ${{ !cancelled() }}
+        run: node .niyam/src/cli.ts needs-owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Issue type
+        if: ${{ !cancelled() }}
+        run: node .niyam/src/cli.ts issue-type
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Work item done
+        if: ${{ !cancelled() }}
+        run: node .niyam/src/cli.ts work-done
         env:
           GH_TOKEN: ${{ github.token }}

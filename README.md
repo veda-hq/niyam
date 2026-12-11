@@ -787,14 +787,26 @@ a slice a fork's pull request builds is closed by hand.
 planned, or closed by a pull request in another repository starts no Slice
 done run here, and a close made with a workflow's GITHUB_TOKEN starts no run
 at all, so no `issues: closed` event could catch it. So the shared
-workflow's Work item done job runs `niyam work-done` on the asks job's
-hourly cron (`41 * * * *`), with that job's `issues: write`, and on a run by
-hand, with the weekly job's. It lists the repository's open Work items,
+workflow runs `niyam work-done` on the asks job's hourly cron
+(`41 * * * *`), as the Hourly job's last step, with that job's
+`issues: write`, and on a run by hand, as the Work item done job, with the
+weekly job's. It lists the repository's open Work items,
 reads further only those whose body says `**Slices:** all filed`, and
 closes each one that is done by the rules above, with the same comment,
 naming no pull request. It prints one line for each Work item it judged, or
 one line when none says its slices are all filed. No client workflow
 changes: a client gets the job when its pin moves to a release with it.
+
+**The hourly sweep is one job.** On the asks job's hourly cron
+(`41 * * * *`) the shared workflow runs one job, Hourly, since GitHub bills
+each job a whole minute however short (#784). It runs `niyam needs-owner`,
+`niyam issue-type` and `niyam work-done` in turn, each though an earlier one
+failed, and fails if any did. It takes Work item done's concurrency group
+(`niyam-work-done-<repository>`, never cancelled), a 10-minute timeout and
+the asks job's permissions. Needs you, Issue type and Work item done run on
+their other triggers alone, and Settings skips the hourly cron: every pull
+request, push and weekly run still checks the caller's `niyam-ref`. A
+client's hourly run so bills one job-minute where it billed four.
 
 **Checking the board.** `niyam board-audit [owner/repo] [--project <title>]`
 compares a repository with its Project and changes nothing: the open issues
@@ -1615,8 +1627,8 @@ reopened, or changed in any other way, such as by a comment or a label), so
 its opener has the time: the issue's own run types
 it, or, where no run started, the next hour's.
 GitHub starts no run for an issue a workflow's own `GITHUB_TOKEN` opens, such
-as a monthly reminder a client's workflow files, so the job also runs on the
-asks job's hourly cron and types every open issue in the repository with
+as a monthly reminder a client's workflow files, so `niyam issue-type` also
+runs on the asks job's hourly cron, as the Hourly job's second step, and types every open issue in the repository with
 none: such an issue has its type within the hour. An issue opened with a
 type, one closed since, the Approvals issue, and a repository a personal
 account owns are left alone. A workflow whose `issues:` trigger the client

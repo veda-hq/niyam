@@ -2911,3 +2911,20 @@
     removed `test(`, `it(` or `t.test(`.
   - Not caught: a removed `context.test(run)` looks the same as
     `pattern.test(y)`, so it is not refused.
+- **2026-12-11 — Record: the hourly sweep runs as one job (Work item #782,
+  slice #784).** GitHub bills each job a whole minute however short, and
+  each hourly run was four jobs of a few seconds: 2,880 billed minutes a
+  month in each client repository. Alok, 11 December 2026: "I don't want to
+  spend a single penny on GitHub beyond its free quota".
+  - `checks.yml`'s Hourly job runs `needs-owner`, `issue-type` and
+    `work-done` in turn on `41 * * * *`, each step with
+    `if: ${{ !cancelled() }}`, so one failing does not hide the others and
+    the job still fails.
+  - It takes Work item done's concurrency group, so the sweep and a run by
+    hand still never comment on one Work item at once, and the longest of the
+    three timeouts, 10 minutes. It names no permissions: the caller's asks
+    job grants them, and a job asking for more than its caller grants would
+    fail every run.
+  - Settings skips the hourly cron; pull requests, pushes and the weekly run
+    still check the caller's `niyam-ref`. No other job is renamed, and no
+    client workflow changes.
