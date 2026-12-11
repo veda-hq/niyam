@@ -2129,7 +2129,8 @@ only in a private repository: in a public one a fork's pull request runs the
 workflow as the fork edited it, so it can pick that runner's label and run
 its own code there, which is why GitHub's security hardening guide keeps
 self-hosted runners to private repositories. Private is not enough on its
-own: anyone with read access to a private repository can fork it, so keep
+own: where its settings allow forking, anyone with read access to a private
+repository can fork it, so keep forking off or keep
 Settings → Actions → General → "Run workflows from fork pull requests" off
 (GitHub's default for a private repository), or trust everyone who has
 read access as you trust the runner's machine. GitHub's contexts table allows `vars` in a
