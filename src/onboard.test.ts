@@ -3362,6 +3362,18 @@ describe('workflowUpdate', () => {
     assert.ok(kept.kind === 'repin');
     assert.equal(kept.text.split('runner:').length, 5, 'one runner a job, the first its own');
     assert.equal((parse(kept.text) as { jobs: { niyam: { with: Record<string, string> } } }).jobs.niyam.with.runner, 'self-hosted');
+    // A job of the client's own, with a with: block and no niyam-ref, is left as it is; so is text that only names them.
+    const job = '\n  own:\n    uses: ./.github/workflows/other.yml\n    with:\n      notes: >-\n        runner: named in text,\n        niyam-ref: too\n      other: x\n';
+    const mixed = workflowUpdate(`${noRunner(workflow('main', '1.2.2', false))}${job}`, 'main', '1.2.3', false);
+    assert.deepEqual(mixed, { kind: 'repin', text: `${workflow('main', '1.2.3', false)}${job}`, from: '1.2.2', runner: true });
+    const named = noRunner(workflow('main', '1.2.2', false)).replace('    with:\n      niyam-ref: v1.2.2\n', '    with:\n      notes: >-\n        runner: named in text,\n        niyam-ref: too\n      niyam-ref: v1.2.2\n');
+    const read = workflowUpdate(named, 'main', '1.2.3', false);
+    assert.ok(read.kind === 'repin' && read.runner);
+    assert.ok(read.text.includes(`        niyam-ref: too\n      niyam-ref: v1.2.3\n${RUNNER_LINE}\n`), read.text);
+    // A quoted niyam-ref moves too, its quotes kept, and gains the runner.
+    const quoted = workflowUpdate(noRunner(workflow('main', '1.2.2', false)).replace('      niyam-ref: v1.2.2\n', "      niyam-ref: 'v1.2.2'\n"), 'main', '1.2.3', false);
+    assert.ok(quoted.kind === 'repin' && quoted.runner);
+    assert.ok(quoted.text.includes(`      niyam-ref: 'v1.2.3'\n${RUNNER_LINE}\n`), quoted.text);
     // A whitespace-only line there too.
     const blank = workflowUpdate(spaced.replace('v1.2.2\n\n      runner', 'v1.2.2\n  \t\n      runner'), 'main', '1.2.3', false);
     assert.ok(blank.kind === 'repin');

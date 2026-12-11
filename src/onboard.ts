@@ -743,19 +743,28 @@ const OWN_SECRET = String.raw`(?:FIGMA_(?:TOKEN|LIBRARY)|NIYAM_BOARD_APP_(?:ID|K
  */
 const SECRETS_AFTER_REF = new RegExp(String.raw`^( {6}niyam-ref:[^\n]*\n(?: {6}runner:[^\n]*\n|(?! {6}runner:)))(?: {4}secrets:\n(?: {6}${OWN_SECRET}: \$\{\{ secrets\.${OWN_SECRET} \}\}\n)+(?! {6})|(?! {4}secrets:))`, 'gm');
 
-/** A job's `with:` block: the line, and the lines under it indented six, blank or whitespace-only lines among them. */
-const WITH_BLOCK = /^ {4}with:\n((?:(?: {6}[^\n]*|[ \t]*)(?:\n|$))+)/gm;
+/** Whether `line` is in a job's `with:` block: indented six or more, or blank or whitespace alone. */
+const inWith = (line: string): boolean => line.startsWith('      ') || line.trim() === '';
 
 /**
  * `text` with RUNNER_LINE after the `niyam-ref` line of each job that passes
  * one and no `runner` (#783): every job releases before 0.8.11 wrote. A job
- * that passes a runner of its own keeps it.
+ * that passes a runner of its own keeps it, and a `with:` block with no
+ * `niyam-ref`, a job of the client's own, is left as it is. Read line by line:
+ * a block is the `    with:` line and the lines in it after it.
  */
 function withRunner(text: string): string {
-  // A block with no niyam-ref line, a job of the client's own, is left as it is by the inner replace itself.
-  return text.replace(WITH_BLOCK, (block: string, body: string) =>
-    /^ {6}runner:/m.test(body) ? block : block.replace(/^( {6}niyam-ref:[^\n]*)(\n|$)/m, (_, ref: string, end: string) => `${ref}\n${RUNNER_LINE}${end}`),
-  );
+  const lines = text.split('\n');
+  // Last first, so a line put in does not move a block still to read.
+  for (const [head, line] of [...lines.entries()].reverse()) {
+    if (line !== '    with:') continue;
+    const rest = lines.slice(head + 1);
+    const size = rest.findIndex((line) => !inWith(line));
+    const block = size === -1 ? rest : rest.slice(0, size);
+    const ref = block.findIndex((line) => line.startsWith(`      ${REF_INPUT}:`));
+    if (ref !== -1 && !block.some((line) => line.startsWith('      runner:'))) lines.splice(head + ref + 2, 0, RUNNER_LINE);
+  }
+  return lines.join('\n');
 }
 
 /**
