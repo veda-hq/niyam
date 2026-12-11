@@ -62,6 +62,47 @@ describe('checks.yml', () => {
     assert.equal(CHECKS.match(/secrets\.NIYAM_BOARD_APP_KEY/g)?.length, 1);
   });
 
+  it('runs the hourly sweep as one job, Hourly, each step even if an earlier one failed, and keeps every other name (#784)', () => {
+    type Job = { name: string; if?: string; permissions?: unknown; concurrency?: unknown; 'timeout-minutes': number; steps: (Step & { if?: string; env?: Record<string, string> })[] };
+    const all = jobs as unknown as Record<string, Job>;
+    const hourly = "github.event_name == 'schedule' && github.event.schedule == '41 * * * *'";
+    const ifs = Object.fromEntries(['settings', 'needs-owner', 'issue-type', 'work-done', 'hourly'].map((key) => [key, all[key]?.if?.replace(/\s+/g, ' ').trim()]));
+    assert.deepEqual(ifs, {
+      settings: "github.event_name != 'schedule' || github.event.schedule != '41 * * * *'",
+      'needs-owner':
+        "github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'reopened'))",
+      'issue-type': "github.event_name == 'issues' && (github.event.action == 'opened' || github.event.action == 'reopened')",
+      'work-done': "github.event_name == 'workflow_dispatch'",
+      hourly,
+    });
+    // No other job runs on the hourly cron: the weekly job leaves it out, and the pull request jobs run on pull requests alone.
+    for (const [key, job] of Object.entries(all)) if (key !== 'hourly' && key !== 'settings') assert.doesNotMatch(job.if ?? '', /== '41 \* \* \* \*'/, key);
+    const job = all.hourly as Job;
+    assert.equal(job.name, 'Hourly');
+    assert.equal(job.permissions, undefined, "the caller's permissions: the client's niyam-asks job grants issues and pull-requests write");
+    assert.deepEqual(job.concurrency, all['work-done']?.concurrency);
+    assert.deepEqual(job.concurrency, { group: 'niyam-work-done-${{ github.repository }}', 'cancel-in-progress': false });
+    assert.equal(job['timeout-minutes'], 10);
+    assert.deepEqual(
+      job.steps.filter((step) => step.run).map((step) => [step.name, step.if, step.run, step.env]),
+      [
+        ['Needs you', '${{ !cancelled() }}', 'node .niyam/src/cli.ts needs-owner', { GH_TOKEN: '${{ github.token }}' }],
+        ['Issue type', '${{ !cancelled() }}', 'node .niyam/src/cli.ts issue-type', { GH_TOKEN: '${{ github.token }}' }],
+        ['Work item done', '${{ !cancelled() }}', 'node .niyam/src/cli.ts work-done', { GH_TOKEN: '${{ github.token }}' }],
+      ],
+    );
+    assert.deepEqual(
+      job.steps.slice(0, 3).map((step) => step.uses?.replace(/@.*/, '')),
+      ['actions/checkout', 'actions/checkout', 'actions/setup-node'],
+      'the default branch, the CLI and Node, as the three jobs check out',
+    );
+    assert.deepEqual(
+      Object.values(all).map((one) => one.name),
+      ['Settings', 'PR identity', 'Work rules', 'Design frames', 'Slice done', 'Slice started', 'Decisions, weekly', 'Needs you', 'Issue type', 'Work item done', 'Hourly'],
+      'no job or required check but Hourly is new or renamed',
+    );
+  });
+
   it('takes niyam-ref alone, and keeps the decisions job on the key every release shares (P-57)', () => {
     const inputs = (parse(CHECKS) as { on: { workflow_call: { inputs: Record<string, { type: string; default: string }> } } }).on.workflow_call.inputs;
     assert.deepEqual(Object.keys(inputs), ['niyam-ref']);
