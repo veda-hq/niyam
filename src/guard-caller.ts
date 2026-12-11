@@ -85,7 +85,8 @@ export function guardCaller(branch: string, version: string, older?: CallerShape
     '    permissions:',
     ...READ_ONLY.map((line) => `      ${line}`),
     `    uses: ${SHARED_GUARD}@v${version}`,
-    ...(older === undefined ? ['    with:', RUNNER_LINE] : []),
+    // Each older shape by name: both wrote no runner.
+    ...(older === 'runner' || older === 'drafts' ? [] : ['    with:', RUNNER_LINE]),
     '',
   ].join('\n');
 }
