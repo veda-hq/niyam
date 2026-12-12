@@ -2125,15 +2125,27 @@ network access to GitHub. A label no runner serves leaves the required
 checks queued, never failed, until the variable is deleted. The shared
 Guard's `judge` runs there too, so a self-hosted runner puts the judge on a
 machine the client controls. Point `NIYAM_RUNNER` at a self-hosted runner
-only in a private repository: in a public one a fork's pull request runs the
-workflow as the fork edited it, so it can pick that runner's label and run
-its own code there, which is why GitHub's security hardening guide keeps
-self-hosted runners to private repositories. Private is not enough on its
-own: where its settings allow forking, anyone with read access to a private
-repository can fork it, so keep forking off or keep
-Settings → Actions → General → "Run workflows from fork pull requests" off
-(GitHub's default for a private repository), or trust everyone who has
-read access as you trust the runner's machine. GitHub's contexts table allows `vars` in a
+only in a private repository: in a public one a fork's pull request runs
+`niyam.yml` as the fork edited it, so it can pick that runner's label and run
+its own code there, which is why GitHub says self-hosted runners "should
+almost never be used for public repositories"
+(https://docs.github.com/en/actions/reference/security/secure-use, read
+11 December 2026). Private is not enough on its own: where its settings allow
+forking, anyone with read access to a private repository can fork it.
+Settings → Actions → General → "Run workflows from fork pull requests"
+(off by default in a private repository) gates `niyam.yml`, which runs on
+`pull_request`, but `niyam-guard.yml` runs on `pull_request_target`. GitHub
+runs that event for a fork's pull request whatever a public repository's
+approval settings, and its docs scope the private-repository setting to
+`pull_request` and say nothing of `pull_request_target`
+(https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository,
+read 11 December 2026), so assume the judge starts on that runner for any
+fork's pull request (#792). It runs only the base branch's files there:
+niyam's own scripts at the release, never the fork's code, with a read-only
+token and no secrets, reading the pull request through the API. It still
+starts a job on your machine for anyone who can fork, reading text the
+fork's author wrote. So keep forking off, or trust everyone who has read access as you
+trust the runner's machine. GitHub's contexts table allows `vars` in a
 caller job's `with:` and `inputs` in a called job's `runs-on`
 (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability,
 read 11 December 2026).
