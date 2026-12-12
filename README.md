@@ -2140,7 +2140,8 @@ approval settings, and its docs scope the private-repository setting to
 `pull_request` and say nothing of `pull_request_target`
 (https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository,
 read 11 December 2026), so assume the judge starts on that runner for any
-fork's pull request (#792). It runs only the base branch's files there:
+fork's pull request into the default branch, the only branch the caller
+`onboard` writes listens on (#792). It runs only the base branch's files there:
 niyam's own scripts at the release, never the fork's code, with a read-only
 token and no secrets, reading the pull request through the API. It still
 starts a job on your machine for anyone who can fork, reading text the
