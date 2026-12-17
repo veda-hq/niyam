@@ -106,7 +106,7 @@ export async function doctor(sys: Sys, io: Output, named?: string): Promise<numb
       if (!token) return { mark: '✗', text: `no token in ${store.where}`, fix: MACHINE };
       const check = checkToken(token, await tokenInfo(sys, token), agent, sys.now());
       if (check.problem !== undefined) return { mark: '✗', text: `token: ${check.problem}`, fix: MACHINE };
-      // Near its end, the new token machine makes has the packages scope too.
+      // A token near its end says only that: the new one `machine` asks for has the packages scope.
       if (check.days <= EXPIRY_WARNING_DAYS) return { mark: '▲', text: `token ends in ${check.days} days`, fix: MACHINE };
       return check.packages ? { mark: '✓', text: `token, ends in ${check.days} days` } : packagesFinding(agent);
     }),

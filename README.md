@@ -296,7 +296,7 @@ both tries, and one that runs out of time stops with that, not tried
 again.
 
 `niyam doctor` only reads. It re-checks the key, the token and its
-scopes (`▲` for one with no `read:packages`, `✗` for any other missing), the key's registration, the session file, that the launcher runs,
+scopes (`▲` for one with neither `read:packages` nor the wider `write:packages`, `✗` for any other missing), the key's registration, the session file, that the launcher runs,
 that the CLI is the newest release (`▲` when a newer one is out, fixed by
 `niyam upgrade`) and the only `niyam` on `PATH` (`✗`
 otherwise, naming each copy and its version), anything left from before
