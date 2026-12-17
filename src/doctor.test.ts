@@ -397,7 +397,7 @@ describe('doctor', () => {
     const { code, out } = await check(sys);
     assert.equal(code, 0);
     assert.deepEqual(marked(out, '▲'), [
-      '▲  token lacks read:packages, so it cannot install private packages from GitHub Packages → tick it on the token at https://github.com/settings/tokens, signed in as ExampleBot',
+      '▲  token lacks read:packages, so it cannot install private packages from GitHub Packages → signed in as ExampleBot, tick it on the token at https://github.com/settings/tokens and press Update token',
     ]);
     assert.equal(out.at(-1), '└  1 to fix');
     sys.acceptToken(TOKEN, AGENT, { ...NO_PACKAGES, 'github-authentication-token-expiration': '2026-11-10 12:00:00 UTC' });

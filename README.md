@@ -70,8 +70,11 @@ missing scopes or no expiry. `read:packages` lets it install the private package
 on GitHub Packages that the agent account may read, which `repo` does not cover.
 A token stored before niyam asked for that scope (#795) keeps working: `machine`
 leaves it in place, and it and `doctor` mark it `▲` until you tick the scope on
-the token at https://github.com/settings/tokens, signed in as the agent. The
-token keeps its value, so nothing needs pasting again. It then registers the key as the agent's signing key, writes
+the token at https://github.com/settings/tokens, signed in as the agent, and
+press Update token. GitHub's docs do not say whether the token then keeps its
+value; it did when we tried it on 17 December 2026, so nothing needed pasting
+again. If GitHub ever refuses the stored one after an edit, `doctor` says so
+and `machine` takes a new one. It then registers the key as the agent's signing key, writes
 `~/.config/niyam/<agent, lowercased>/session.sh`, and writes the
 launcher `~/.config/niyam/bin/niyam`, which the Claude Code
 hooks and the pre-push git hook run. Releases before P-55 wrote both under

@@ -2968,8 +2968,8 @@
     working in `onboard`, `cloud-key` and sessions, and is `▲` in `doctor` and
     under `machine`'s "Worth fixing", since a client that installs no private
     package loses nothing.
-  - The fix named is ticking the scope on the token on GitHub, not a new
-    token. GitHub's docs do not say that an edit keeps the value. Seen on a
+  - The fix named is ticking the scope on the token on GitHub and pressing
+    Update token, not a new token. GitHub's docs do not say that an edit keeps the value. Seen on a
     real token on 2026-12-17: the stored value went on working, its
     `X-OAuth-Scopes` gained `read:packages`, and its expiry stayed the same to
     the second.

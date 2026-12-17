@@ -527,7 +527,7 @@ describe('machine', () => {
   it('keeps a stored token without read:packages, and says how to add it (#795)', async () => {
     const sys = done();
     sys.acceptToken(TOKEN, AGENT, NO_PACKAGES);
-    const fix = '▲  token lacks read:packages, so it cannot install private packages from GitHub Packages → tick it on the token at https://github.com/settings/tokens, signed in as ExampleBot';
+    const fix = '▲  token lacks read:packages, so it cannot install private packages from GitHub Packages → signed in as ExampleBot, tick it on the token at https://github.com/settings/tokens and press Update token';
     const { code, out } = await setUp(sys);
     assert.equal(code, 0);
     assert.deepEqual(out.slice(2), ['◇  This Mac is set up for ExampleBot', '│', '◇  Worth fixing', fix, '│', '└  ExampleBot is ready on this Mac']);

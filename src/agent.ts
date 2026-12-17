@@ -584,7 +584,7 @@ export function packagesFinding(agent: string): Finding {
   return {
     mark: '▲',
     text: `token lacks ${PACKAGES_SCOPE}, so it cannot install private packages from GitHub Packages`,
-    fix: `tick it on the token at ${GITHUB_WEB}/settings/tokens, signed in as ${agent}`,
+    fix: `signed in as ${agent}, tick it on the token at ${GITHUB_WEB}/settings/tokens and press Update token`,
   };
 }
 
