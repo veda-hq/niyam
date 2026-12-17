@@ -10,7 +10,7 @@ import { declinedPath, movedPath, ownerFixes } from './lockout.ts';
 import { CLOUD_SETUP_PATH, GUARD_CALLER_PATH, WORKFLOW_PATH } from './onboard-pull.ts';
 import { guardCaller } from './guard-caller.ts';
 import { ARTIFACT_RULES, AUTO_FIX_RULES, HOOK_COMMAND, OLDER_GUARD_COMMANDS, workflow } from './onboard.ts';
-import { AGENT, AGENT_ID, CLASSIC, FakeSys, HOME, KEY, NOW, ROOT, TOKEN, capture } from './fake.test.ts';
+import { AGENT, AGENT_ID, CLASSIC, FakeSys, HOME, KEY, NOW, NO_PACKAGES, ROOT, TOKEN, capture } from './fake.test.ts';
 import { packageVersion } from './version.ts';
 import { SESSION_0610, SESSION_069 } from './older-texts.test.ts';
 
@@ -389,6 +389,19 @@ describe('doctor', () => {
     assert.equal(code, 0);
     assert.deepEqual(marked(out, '▲'), ['▲  token ends in 11 days → niyam machine']);
     assert.equal(out.at(-1), '└  1 to fix');
+  });
+
+  it('warns about a token without read:packages, naming what fails and the fix, and still passes (#795)', async () => {
+    const sys = healthy();
+    sys.acceptToken(TOKEN, AGENT, NO_PACKAGES);
+    const { code, out } = await check(sys);
+    assert.equal(code, 0);
+    assert.deepEqual(marked(out, '▲'), [
+      '▲  token lacks read:packages, so it cannot install private packages from GitHub Packages → tick it on the token at https://github.com/settings/tokens, signed in as ExampleBot',
+    ]);
+    assert.equal(out.at(-1), '└  1 to fix');
+    sys.acceptToken(TOKEN, AGENT, { ...NO_PACKAGES, 'github-authentication-token-expiration': '2026-11-10 12:00:00 UTC' });
+    assert.deepEqual(marked((await check(sys)).out, '▲'), ['▲  token ends in 11 days → niyam machine'], 'near its end, the new token has the scope');
   });
 
   it('warns at 14 days, not at 15', async () => {

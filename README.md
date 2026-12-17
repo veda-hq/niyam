@@ -64,9 +64,14 @@ else the one set up on the Mac; it leaves the lists as they are.
 an adopting repo the name can be left out), needs no client repo. It makes the
 agent's signing key (`~/.ssh/<agent, lowercased>_signing`), opens GitHub's
 classic-token page with the scopes filled in (`repo`, `workflow`, `read:org`,
-`project`, `write:ssh_signing_key`) and reads the token through a hidden prompt
+`project`, `write:ssh_signing_key`, `read:packages`) and reads the token through a hidden prompt
 into the keychain (service `niyam`), refusing a fine-grained token,
-missing scopes or no expiry. It then registers the key as the agent's signing key, writes
+missing scopes or no expiry. `read:packages` lets it install the private packages
+on GitHub Packages that the agent account may read, which `repo` does not cover.
+A token stored before niyam asked for that scope (#795) keeps working: `machine`
+leaves it in place, and it and `doctor` mark it `▲` until you tick the scope on
+the token at https://github.com/settings/tokens, signed in as the agent. The
+token keeps its value, so nothing needs pasting again. It then registers the key as the agent's signing key, writes
 `~/.config/niyam/<agent, lowercased>/session.sh`, and writes the
 launcher `~/.config/niyam/bin/niyam`, which the Claude Code
 hooks and the pre-push git hook run. Releases before P-55 wrote both under
@@ -288,7 +293,7 @@ both tries, and one that runs out of time stops with that, not tried
 again.
 
 `niyam doctor` only reads. It re-checks the key, the token and its
-scopes, the key's registration, the session file, that the launcher runs,
+scopes (`▲` for one with no `read:packages`, `✗` for any other missing), the key's registration, the session file, that the launcher runs,
 that the CLI is the newest release (`▲` when a newer one is out, fixed by
 `niyam upgrade`) and the only `niyam` on `PATH` (`✗`
 otherwise, naming each copy and its version), anything left from before

@@ -3,6 +3,7 @@ import {
   API,
   EXPIRY_WARNING_DAYS,
   NOT_AGENTS,
+  PACKAGES_SCOPE,
   TOKEN_SCOPES,
   account,
   agentFrom,
@@ -10,8 +11,10 @@ import {
   configDir,
   keyBody,
   keyPairProblem,
+  lacksScopes,
   launcherPath,
   launcherScript,
+  packagesFinding,
   pathsFor,
   sessionScript,
   signingKeys,
@@ -165,8 +168,9 @@ export async function machine(sys: Sys, io: Output, args: readonly string[] = []
     }
   }
 
-  // The token: a stored one that works and is not near its end stays.
+  // The token: a stored one that works and is not near its end stays, without the packages scope too, which is then worth fixing.
   let token = store.read(sys, agent);
+  let packages = true;
   if (token) {
     const check = checkToken(token, await tokenInfo(sys, token), agent, sys.now());
     if (check.problem !== undefined) {
@@ -176,6 +180,8 @@ export async function machine(sys: Sys, io: Output, args: readonly string[] = []
     } else if (check.days <= EXPIRY_WARNING_DAYS) {
       mac.push({ label: 'token', detail: `ends in ${check.days} days; a new one replaces it` });
       token = undefined;
+    } else {
+      packages = check.packages;
     }
   } else {
     mac.push({ label: 'token', detail: `classic, in ${store.where.replace(/^this Mac's /, 'the ')} (new)` });
@@ -209,7 +215,7 @@ export async function machine(sys: Sys, io: Output, args: readonly string[] = []
   const found = exposure(sys, agent);
   for (const login of found.ghLogins) mac.push({ label: 'gh', detail: `sign out ${login}` });
   if (found.gitPassword) mac.push({ label: 'git password', detail: 'remove from the keychain' });
-  const fixes: Finding[] = keyFindings(found, sys.home);
+  const fixes: Finding[] = [...(packages ? [] : [packagesFinding(agent)]), ...keyFindings(found, sys.home)];
   // The folder before P-55, removed whole once the new one is written: its launcher, and any session file or record still in it.
   const oldDir = leftoverDir(sys);
   if (oldDir) mac.push({ label: 'old folder', detail: `move its session and lockout records to ${home(configDir(sys.home))}, then remove ${home(oldDir)}, its launcher and all in it` });
@@ -281,7 +287,9 @@ export async function machine(sys: Sys, io: Output, args: readonly string[] = []
     for (const line of rest) say(line);
     const entered = (await sys.askSecret(`${bar}  paste the token (hidden): `)).trim();
     const stored = await runStep(sys, io, paint, `token in ${store.where.replace(/^this Mac's /, 'the ')}`, async (out) => {
-      const { problem } = checkToken(entered, entered ? await tokenInfo(sys, entered) : undefined, agent, sys.now());
+      const check = checkToken(entered, entered ? await tokenInfo(sys, entered) : undefined, agent, sys.now());
+      // A new token has every scope the page ticks: only one stored before works without the packages scope.
+      const problem = check.problem ?? (check.packages ? undefined : lacksScopes([PACKAGES_SCOPE]));
       if (problem !== undefined) {
         out.err(`machine: ${problem}`);
         return false;

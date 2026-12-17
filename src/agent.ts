@@ -1,4 +1,5 @@
 import { KEYCHAIN, type TokenStore, tokenStore } from './token-store.ts';
+import type { Finding } from './layout.ts';
 import type { HttpResult, Sys } from './types.ts';
 import { GITHUB_API, GITHUB_HOST_RE, GITHUB_NOREPLY, GITHUB_SSH, GITHUB_SSH_443, GITHUB_WEB } from './host.ts';
 import { AGENT_VAR, CLI, CONFIG_DIR } from './names.ts';
@@ -32,12 +33,19 @@ const GITHUB_REMOTE = new RegExp(
 export function githubSlug(url: string): string | undefined {
   return GITHUB_REMOTE.exec(url.trim())?.[1];
 }
-/** The classic-token scopes an agent account needs (docs/decisions.md). */
-export const TOKEN_SCOPES = ['repo', 'workflow', 'read:org', 'project', 'write:ssh_signing_key'];
-/** Broader scopes that include a needed one. */
+/**
+ * Installing a private package from GitHub Packages needs it, and `repo` does
+ * not cover it. `machine` asks for it on every new token; a token stored
+ * before #795 works without it, so there it is worth fixing, never a problem.
+ */
+export const PACKAGES_SCOPE = 'read:packages';
+/** The classic-token scopes `machine` asks for on an agent's token (docs/decisions.md). */
+export const TOKEN_SCOPES = ['repo', 'workflow', 'read:org', 'project', 'write:ssh_signing_key', PACKAGES_SCOPE];
+/** Broader scopes that include one of those; GitHub then lists the broader one alone. */
 const INCLUDED_BY: Record<string, string[]> = {
   'read:org': ['write:org', 'admin:org'],
   'write:ssh_signing_key': ['admin:ssh_signing_key'],
+  [PACKAGES_SCOPE]: ['write:packages'],
 };
 /** Days before a token ends that `doctor` warns and `machine` offers a new one. */
 export const EXPIRY_WARNING_DAYS = 14;
@@ -563,8 +571,22 @@ export async function tokenInfo(sys: Sys, token: string): Promise<TokenInfo | un
   };
 }
 
-/** Why a token cannot be the agent's, or the whole days it has left when it can. */
-export type TokenCheck = { problem: string } | { problem: undefined; days: number };
+/** Why a token cannot be the agent's, or, when it can, the whole days it has left and whether it installs private packages. */
+export type TokenCheck = { problem: string } | { problem: undefined; days: number; packages: boolean };
+
+/** What is wrong with a token short of `scopes`. */
+export function lacksScopes(scopes: readonly string[]): string {
+  return `the token lacks the scopes ${scopes.join(', ')}`;
+}
+
+/** A stored token that works but has no PACKAGES_SCOPE: worth fixing on GitHub, with no new token. */
+export function packagesFinding(agent: string): Finding {
+  return {
+    mark: '▲',
+    text: `token lacks ${PACKAGES_SCOPE}, so it cannot install private packages from GitHub Packages`,
+    fix: `tick it on the token at ${GITHUB_WEB}/settings/tokens, signed in as ${agent}`,
+  };
+}
 
 export function checkToken(token: string, info: TokenInfo | undefined, agent: string, now: Date): TokenCheck {
   if (!info) return { problem: 'GitHub refuses the token (expired or revoked?)' };
@@ -576,9 +598,9 @@ export function checkToken(token: string, info: TokenInfo | undefined, agent: st
   const missing = TOKEN_SCOPES.filter(
     (scope) => !scopes.includes(scope) && INCLUDED_BY[scope]?.some((wider) => scopes.includes(wider)) !== true,
   );
-  if (missing.length > 0) return { problem: `the token lacks the scopes ${missing.join(', ')}` };
+  if (missing.some((scope) => scope !== PACKAGES_SCOPE)) return { problem: lacksScopes(missing) };
   if (!info.expires) return { problem: 'the token never expires; create one with an expiry (90 days recommended)' };
-  return { problem: undefined, days: Math.floor((info.expires.getTime() - now.getTime()) / DAY_MS) };
+  return { problem: undefined, days: Math.floor((info.expires.getTime() - now.getTime()) / DAY_MS), packages: missing.length === 0 };
 }
 
 /**
