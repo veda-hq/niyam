@@ -15,6 +15,7 @@ import {
   keyBody,
   keyPairProblem,
   launcherPath,
+  packagesFinding,
   pathsFor,
   sessionFileIs,
   signingKeys,
@@ -58,7 +59,7 @@ async function remote(name: string, check: () => Promise<Finding>): Promise<Find
  * classic token and the key registered; in the repository here, hooks that
  * reach GitHub outside `as-agent`. It shows them grouped, one line each, ✓
  * fine, ▲ worth fixing, ✗ broken, each problem with its fix. Exit 1 when
- * any is broken; a token near its end is worth fixing. A Claude cloud session
+ * any is broken; a token near its end, or with no packages scope, is worth fixing. A Claude cloud session
  * has no keychain, so it gets its own checks; see `cloudDoctor`.
  */
 export async function doctor(sys: Sys, io: Output, named?: string): Promise<number> {
@@ -105,9 +106,9 @@ export async function doctor(sys: Sys, io: Output, named?: string): Promise<numb
       if (!token) return { mark: '✗', text: `no token in ${store.where}`, fix: MACHINE };
       const check = checkToken(token, await tokenInfo(sys, token), agent, sys.now());
       if (check.problem !== undefined) return { mark: '✗', text: `token: ${check.problem}`, fix: MACHINE };
-      return check.days <= EXPIRY_WARNING_DAYS
-        ? { mark: '▲', text: `token ends in ${check.days} days`, fix: MACHINE }
-        : { mark: '✓', text: `token, ends in ${check.days} days` };
+      // A token near its end says only that: the new one `machine` asks for has the packages scope.
+      if (check.days <= EXPIRY_WARNING_DAYS) return { mark: '▲', text: `token ends in ${check.days} days`, fix: MACHINE };
+      return check.packages ? { mark: '✓', text: `token, ends in ${check.days} days` } : packagesFinding(agent);
     }),
     await remote('signing key', async () => {
       const registered = !keyProblem && (await signingKeys(sys, agent)).includes(keyBody(sys.read(`${paths.key}.pub`)));

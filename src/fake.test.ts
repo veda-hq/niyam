@@ -81,11 +81,13 @@ export function openSshKey(comment = 'test'): { pem: string; publicLine: string 
   const key = newKey();
   return { pem: privateKeyText(key, comment), publicLine: publicLine(key) };
 }
-/** What GitHub answers about a classic token with every needed scope. */
+/** What GitHub answers about a classic token with every scope `machine` asks for. */
 export const CLASSIC = {
-  'x-oauth-scopes': 'repo, workflow, read:org, project, write:ssh_signing_key',
+  'x-oauth-scopes': 'repo, workflow, read:org, project, write:ssh_signing_key, read:packages',
   'github-authentication-token-expiration': '2027-01-28 12:00:00 UTC',
 };
+/** The same for a token stored before `machine` asked for read:packages (#795). */
+export const NO_PACKAGES = { ...CLASSIC, 'x-oauth-scopes': 'repo, workflow, read:org, project, write:ssh_signing_key' };
 /** The fake's clock: 2026-10-30, 90 days before CLASSIC's token ends. */
 export const NOW = new Date('2026-10-30T12:00:00Z');
 /** The node and CLI script the fake runs with. */

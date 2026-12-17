@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { launcherPath, launcherScript, pathsFor, sessionScript } from './agent.ts';
-import { AGENT, AGENT_ID, CLASSIC, CLI, FakeSys, HOME, NODE, KEY, PRIVATE_KEY, PUBLIC_KEY, TOKEN, capture } from './fake.test.ts';
+import { AGENT, AGENT_ID, CLASSIC, CLI, FakeSys, HOME, NODE, NO_PACKAGES, KEY, PRIVATE_KEY, PUBLIC_KEY, TOKEN, capture } from './fake.test.ts';
 import { declinedPath, movedPath, ownerFixes, readMoved } from './lockout.ts';
 import { TOKEN_PAGE, leftoverToken, machine, machineArgs, moveLeftoverRecords, tokenInstructions } from './machine.ts';
 import { KEYCHAIN, type TokenStore } from './token-store.ts';
@@ -524,6 +524,30 @@ describe('machine', () => {
     assert.equal(sys.token(AGENT), TOKEN);
   });
 
+  it('keeps a stored token without read:packages, and says how to add it (#795)', async () => {
+    const sys = done();
+    sys.acceptToken(TOKEN, AGENT, NO_PACKAGES);
+    const fix = '▲  token lacks read:packages, so it cannot install private packages from GitHub Packages → signed in as ExampleBot, tick it on the token at https://github.com/settings/tokens and press Update token';
+    const { code, out } = await setUp(sys);
+    assert.equal(code, 0);
+    assert.deepEqual(out.slice(2), ['◇  This Mac is set up for ExampleBot', '│', '◇  Worth fixing', fix, '│', '└  ExampleBot is ready on this Mac']);
+    assert.deepEqual([sys.opened, sys.token(AGENT)], [[], TOKEN], 'no new token asked for');
+    sys.acceptToken(TOKEN, AGENT);
+    assert.ok(!(await setUp(sys)).out.some((line) => line.includes('read:packages')), 'gone once the token has it');
+  });
+
+  it('says nothing of read:packages on a stored token near its end, which a new one replaces', async () => {
+    const sys = done();
+    sys.setToken(AGENT, 'ghp_old');
+    sys.acceptToken('ghp_old', AGENT, { ...NO_PACKAGES, 'github-authentication-token-expiration': '2026-11-05 12:00:00 UTC' });
+    sys.secrets = [TOKEN];
+    sys.answers = ['y'];
+    const { code, out } = await setUp(sys);
+    assert.equal(code, 0);
+    assert.equal(sys.token(AGENT), TOKEN);
+    assert.ok(!out.some((line) => line.includes('read:packages')), out.join('\n'));
+  });
+
   for (const typed of ['examplebot', 'EXAMPLEBOT', 'exampleBOT']) {
     it(`uses GitHub's spelling of the login typed as ${typed}`, async () => {
       const sys = fresh();
@@ -538,7 +562,8 @@ describe('machine', () => {
     ['a refused token', 'ghp_bad', undefined, CLASSIC, 'machine: GitHub refuses the token (expired or revoked?)'],
     ["the owner's token", 'ghp_owner', 'example-owner', CLASSIC, 'machine: the token acts as example-owner, not ExampleBot'],
     ['a fine-grained token', 'github_pat_x', AGENT, {}, 'machine: it is not a classic token, which niyam needs (see its docs/decisions.md)'],
-    ['a token short of scopes', 'ghp_thin', AGENT, { 'x-oauth-scopes': 'repo' }, 'machine: the token lacks the scopes workflow, read:org, project, write:ssh_signing_key'],
+    ['a token short of scopes', 'ghp_thin', AGENT, { 'x-oauth-scopes': 'repo' }, 'machine: the token lacks the scopes workflow, read:org, project, write:ssh_signing_key, read:packages'],
+    ['a new token without read:packages', 'ghp_older', AGENT, NO_PACKAGES, 'machine: the token lacks the scopes read:packages'],
     ['a token that never expires', 'ghp_forever', AGENT, { 'x-oauth-scopes': CLASSIC['x-oauth-scopes'] }, 'machine: the token never expires; create one with an expiry (90 days recommended)'],
   ] as const) {
     it(`refuses ${name}`, async () => {
@@ -640,7 +665,7 @@ describe('tokenInstructions', () => {
   it('opens a page with the scopes filled in', () => {
     assert.equal(
       TOKEN_PAGE,
-      'https://github.com/settings/tokens/new?description=niyam%20agent&scopes=repo,workflow,read:org,project,write:ssh_signing_key',
+      'https://github.com/settings/tokens/new?description=niyam%20agent&scopes=repo,workflow,read:org,project,write:ssh_signing_key,read:packages',
     );
   });
 

@@ -48,7 +48,7 @@ import {
   signingKeys,
   tokenInfo,
 } from './agent.ts';
-import { AGENT, AGENT_ID, CLASSIC, CLI, FakeSys, HOME, KEY, NODE, NOW, PRIVATE_KEY, PUBLIC_KEY, ROOT, TOKEN } from './fake.test.ts';
+import { AGENT, AGENT_ID, CLASSIC, NO_PACKAGES, CLI, FakeSys, HOME, KEY, NODE, NOW, PRIVATE_KEY, PUBLIC_KEY, ROOT, TOKEN } from './fake.test.ts';
 import { LOCK_069, SESSION_0610, SESSION_069, SESSION_BEFORE_P50 } from './older-texts.test.ts';
 import { KEYCHAIN } from './token-store.ts';
 
@@ -516,7 +516,7 @@ describe('GitHub reads', () => {
     const sys = new FakeSys().acceptToken(TOKEN, AGENT);
     assert.deepEqual(await tokenInfo(sys, TOKEN), {
       login: AGENT,
-      scopes: ['repo', 'workflow', 'read:org', 'project', 'write:ssh_signing_key'],
+      scopes: ['repo', 'workflow', 'read:org', 'project', 'write:ssh_signing_key', 'read:packages'],
       expires: new Date('2027-01-28T12:00:00Z'),
     });
     assert.equal(await tokenInfo(sys, 'bad'), undefined);
@@ -539,13 +539,15 @@ describe('GitHub reads', () => {
     };
     const notClassic = 'it is not a classic token, which niyam needs (see its docs/decisions.md)';
     for (const [name, token, given, problem] of [
-      ['wider scopes that include the needed ones', TOKEN, { ...info, scopes: ['repo', 'workflow', 'admin:org', 'project', 'admin:ssh_signing_key'] }, undefined],
+      ['wider scopes that include the needed ones', TOKEN, { ...info, scopes: ['repo', 'workflow', 'admin:org', 'project', 'admin:ssh_signing_key', 'write:packages'] }, undefined],
       ['a login differing only in case', TOKEN, { ...info, login: 'examplebot' }, undefined],
       ['a refused token', TOKEN, undefined, 'GitHub refuses the token (expired or revoked?)'],
       ["someone else's token", TOKEN, { ...info, login: 'example-owner' }, 'the token acts as example-owner, not ExampleBot'],
       ['a fine-grained token', 'github_pat_x', { ...info, scopes: undefined }, notClassic],
       ['a token GitHub reports no scopes for', TOKEN, { ...info, scopes: undefined }, notClassic],
-      ['missing scopes', TOKEN, { ...info, scopes: ['repo', 'read:project'] }, 'the token lacks the scopes workflow, read:org, project, write:ssh_signing_key'],
+      ['missing scopes', TOKEN, { ...info, scopes: ['repo', 'read:project'] }, 'the token lacks the scopes workflow, read:org, project, write:ssh_signing_key, read:packages'],
+      ['a scope missing beside read:packages', TOKEN, { ...info, scopes: ['repo', 'workflow', 'read:org', 'project', 'read:packages'] }, 'the token lacks the scopes write:ssh_signing_key'],
+      ['a token without read:packages', TOKEN, { ...info, scopes: NO_PACKAGES['x-oauth-scopes'].split(', ') }, undefined],
       ['a token that never expires', TOKEN, { ...info, expires: undefined }, 'the token never expires; create one with an expiry (90 days recommended)'],
     ] as const) {
       it(`judges ${name}`, () => {
@@ -554,8 +556,21 @@ describe('GitHub reads', () => {
     }
 
     it('counts whole days left on a good token', () => {
-      assert.deepEqual(checkToken(TOKEN, info, AGENT, NOW), { problem: undefined, days: 90 });
-      assert.deepEqual(checkToken(TOKEN, { ...info, expires: new Date('2026-10-31T11:00:00Z') }, AGENT, NOW), { problem: undefined, days: 0 });
+      assert.deepEqual(checkToken(TOKEN, info, AGENT, NOW), { problem: undefined, days: 90, packages: true });
+      assert.deepEqual(checkToken(TOKEN, { ...info, expires: new Date('2026-10-31T11:00:00Z') }, AGENT, NOW), { problem: undefined, days: 0, packages: true });
+    });
+
+    it('says whether a good token installs private packages, by read:packages or the wider write:packages (#795)', () => {
+      const older = NO_PACKAGES['x-oauth-scopes'].split(', ');
+      for (const [scopes, packages] of [
+        [older, false],
+        [[...older, 'read:packages'], true],
+        [[...older, 'write:packages'], true],
+        // GitHub lists delete:packages on its own: it installs nothing.
+        [[...older, 'delete:packages'], false],
+      ] as const) {
+        assert.deepEqual(checkToken(TOKEN, { ...info, scopes }, AGENT, NOW), { problem: undefined, days: 90, packages }, scopes.join(', '));
+      }
     });
   });
 
@@ -744,8 +759,8 @@ describe('every edge of the settings, the scripts and the GitHub reads (#616)', 
   });
 
   it('takes write:org for read:org, and no token but a classic one', () => {
-    const info = { login: AGENT, scopes: ['repo', 'workflow', 'write:org', 'project', 'write:ssh_signing_key'], expires: new Date('2027-01-28T12:00:00Z') };
-    assert.deepEqual(checkToken(TOKEN, info, AGENT, NOW), { problem: undefined, days: 90 });
+    const info = { login: AGENT, scopes: ['repo', 'workflow', 'write:org', 'project', 'write:ssh_signing_key', 'read:packages'], expires: new Date('2027-01-28T12:00:00Z') };
+    assert.deepEqual(checkToken(TOKEN, info, AGENT, NOW), { problem: undefined, days: 90, packages: true });
     assert.equal(checkToken('gho_x', info, AGENT, NOW).problem, 'it is not a classic token, which niyam needs (see its docs/decisions.md)');
   });
 

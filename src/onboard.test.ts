@@ -8,7 +8,7 @@ import { parse } from 'yaml';
 
 import { BUILT_IN, Board, COPY_URL, OWNER_TOKEN, URL, repoJson, settledViews } from './fake-board.test.ts';
 import { FIELDS, ISSUE_TYPES, LABELS } from './board.ts';
-import { AGENT, AGENT_ID, FakeSys, HOME, PULL_URL, RELEASE_SHA256, ROOT, TOKEN, capture, diskWrites, keyOnClipboard } from './fake.test.ts';
+import { AGENT, AGENT_ID, FakeSys, HOME, NO_PACKAGES, PULL_URL, RELEASE_SHA256, ROOT, TOKEN, capture, diskWrites, keyOnClipboard } from './fake.test.ts';
 import { cloudRepoScript } from './cloud.ts';
 import { tarballName } from './names.ts';
 import { CLOUD_SETUP_PATH, GUARD_CALLER_PATH, LEFTOVER_CLOUD_SETUP_PATH } from './onboard-pull.ts';
@@ -357,6 +357,13 @@ describe('onboard', () => {
     const { body } = pull?.body as { body: string };
     assert.ok(body.includes('\n- The review routine: create a weekly Claude routine on example-org/example-app'), body);
     assert.ok(!body.includes('- review routine:'), body);
+  });
+
+  it('works with a stored token that has no read:packages (#795)', async () => {
+    const sys = fresh();
+    sys.acceptToken(TOKEN, AGENT, NO_PACKAGES);
+    const { code, err } = await run(sys);
+    assert.deepEqual({ code, err }, { code: 0, err: [] });
   });
 
   it("uses GitHub's spelling of logins typed in another case", async () => {

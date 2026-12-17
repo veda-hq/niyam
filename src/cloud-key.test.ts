@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { CLOUD_KEY_TITLE, cloudKey, cloudKeyArgs, cloudKeyRefusal, listedKeys, makeCloudKey } from './cloud-key.ts';
-import { AGENT, FakeSys, TOKEN, capture, diskWrites, keyOnClipboard } from './fake.test.ts';
+import { AGENT, FakeSys, NO_PACKAGES, TOKEN, capture, diskWrites, keyOnClipboard } from './fake.test.ts';
 import { run } from './run.ts';
 import type { ExecResult, HttpResult } from './types.ts';
 
@@ -41,6 +41,13 @@ async function key(sys: FakeSys, args: string[] = []): Promise<{ code: number; o
 }
 
 describe('cloud-key', () => {
+  it('works with a stored token that has no read:packages (#795)', async () => {
+    const sys = mac();
+    sys.acceptToken(TOKEN, AGENT, NO_PACKAGES);
+    const { code, err } = await key(sys);
+    assert.deepEqual({ code, err, keys: sys.clipboard.length }, { code: 0, err: [], keys: 1 });
+  });
+
   it('makes a new key in memory, registers it as the agent, and puts it on the clipboard as the variable, writing no file (#437)', async () => {
     const sys = mac();
     const writes = diskWrites(sys);
