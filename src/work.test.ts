@@ -3002,13 +3002,13 @@ describe('propose', () => {
 
   it('refuses a link that is no published page, before asking GitHub anything', async () => {
     const { sys } = session(owing());
-    for (const page of ['https://example.com/page', 'https://claude.ai/artifact/abc extra', 'see https://claude.ai/artifact/abc', '']) {
+    for (const page of ['https://example.com/page', 'https://pages.athya.fashion/', 'https://pages.athya.fashion/a/b', 'https://claude.ai/artifact/abc extra', 'see https://claude.ai/artifact/abc', '']) {
       assert.deepEqual(
         await withPage(sys, page),
         {
           code: 1,
           out: [],
-          err: [`✗ --page takes the link of a published page (https://claude.ai/artifact/… or https://claude.ai/code/artifact/…), not "${page}"`, 'propose: refused by the work rules'],
+          err: [`✗ --page takes the link of a published page (https://pages.athya.fashion/…, https://claude.ai/artifact/… or https://claude.ai/code/artifact/…), not "${page}"`, 'propose: refused by the work rules'],
         },
         page,
       );
@@ -3016,6 +3016,9 @@ describe('propose', () => {
     assert.deepEqual(sys.requests, []);
     assert.equal((await withPage(sys, 'https://claude.ai/code/artifact/abc-1')).code, 0);
     assert.match(posted(sys)[0] ?? '', /\n\nPage: https:\/\/claude\.ai\/code\/artifact\/abc-1\n\n/);
+    const onSite = session(owing()).sys;
+    assert.equal((await withPage(onSite, 'https://pages.athya.fashion/abc-1')).code, 0);
+    assert.match(posted(onSite)[0] ?? '', /\n\nPage: https:\/\/pages\.athya\.fashion\/abc-1\n\n/);
   });
 
   it('refuses, posting nothing, a proposal the guard would refuse: a title too long for 500 characters', async () => {
