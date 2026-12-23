@@ -1018,7 +1018,7 @@
   athya_mono's approved 0114 spec v5 holds it as W-39
   (athya-hq/athya_mono#3210): the repository moves to veda-hq/niyam and the
   package is `@veda-hq/niyam`. The owner approved the plan
-  (https://claude.ai/artifact/HEQyFtZsxHKDLrt6GqQtEq) with a 👍 on #226, on
+  (https://pages.athya.fashion/HEQyFtZsxHKDLrt6GqQtEq) with a 👍 on #226, on
   #227 (P-50, which changes what P-17's lock reads) and on W-39. What people
   see is renamed: the package, the bin `niyam` with `process-rules` kept as a
   second bin (typed by the owner, it names `niyam`; hooks stay quiet), the
@@ -1113,7 +1113,7 @@
   type at all (another question, for the owner).
 - **2026-11-10 — Record: `propose` posts a pointer to a page (State #236 of
   P-40).** The owner approved it with a 👍 (page
-  https://claude.ai/artifact/UKSecSCvue9yfwcbA9nHGP): on 10 Nov, all four
+  https://pages.athya.fashion/UKSecSCvue9yfwcbA9nHGP): on 10 Nov, all four
   proposals `propose` posted in the first client ran 716 to 2,134 characters
   and linked no page, which the guard refuses for any other ask, and one had
   to be cut by hand. A proposal is now three lines: what it proposes (the
