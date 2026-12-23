@@ -192,8 +192,9 @@ endpoint or in a GraphQL comment mutation, its body inline, in a heredoc, in
 `$(cat file)`, or from `--body-file`, `-F body=@file` or `--input`. A
 comment that asks the owner (it opens with `Needs you:` or `Proposal:`, past
 any Markdown emphasis, or names an owner login, with or without `@`) must
-link a published page (`https://claude.ai/artifact/…` or
-`https://claude.ai/code/artifact/…`) and fit 500 characters; otherwise it is
+link a published page (`https://pages.athya.fashion/…`, a site of the owner's
+own, or `https://claude.ai/artifact/…` or `https://claude.ai/code/artifact/…`)
+and fit 500 characters; otherwise it is
 refused, naming the rule and the fix: publish the page, then post the
 question, the link and how to answer. In auto mode the classifier refuses
 the publish as communication unless the repo's `.claude/settings.json`
@@ -2043,7 +2044,7 @@ commit. `upgrade` asks with no token; `onboard` asks with the agent's. Install t
 once; nothing is built on install:
 
 ```bash
-pnpm add -g https://github.com/veda-hq/niyam/releases/download/v0.8.12/veda-hq-niyam-0.8.12.tgz
+pnpm add -g https://github.com/veda-hq/niyam/releases/download/v0.8.13/veda-hq-niyam-0.8.13.tgz
 ```
 
 The package puts one command on `PATH`, `niyam`. Since P-57 a release

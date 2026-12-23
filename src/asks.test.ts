@@ -9,6 +9,7 @@ import { UNKNOWN } from './shell.ts';
 
 const OWNER = 'example-owner';
 const PAGE = 'https://claude.ai/artifact/WrvVo6T7V8fe9pQvYEyvJW';
+const SITE_PAGE = 'https://pages.athya.fashion/8dda402c-f9cb-4c70-b16e-38f1ef779f38';
 const known = (text: string) => ({ text, known: true, opensUnknown: false });
 
 describe('the ask rule', () => {
@@ -34,6 +35,10 @@ describe('the ask rule', () => {
   it('reads a published page link whole', () => {
     assert.equal(PAGE_LINK.exec(`see ${PAGE}.`)?.[0], PAGE);
     assert.equal(PAGE_LINK.exec('see https://claude.ai/code/artifact/abc-1 now')?.[0], 'https://claude.ai/code/artifact/abc-1');
+    assert.equal(PAGE_LINK.exec(`see ${SITE_PAGE}, please`)?.[0], SITE_PAGE);
+    for (const other of ['https://pages.athya.fashion/', 'http://pages.athya.fashion/abc', 'https://pages-athya.fashion/abc', 'https://athya.fashion/abc']) {
+      assert.equal(PAGE_LINK.exec(other), null, other);
+    }
   });
 
   it('counts a comment that names the owner as asking them, with or without an @', () => {
@@ -46,12 +51,13 @@ describe('the ask rule', () => {
   it('lets through a short ask that links a page, and any comment that does not ask', () => {
     assert.equal(askProblem(known(`Needs you: approve the plan?\nPage: ${PAGE}\nAnswer: label approved.`), [OWNER]), undefined);
     assert.equal(askProblem(known('Proposal: see https://claude.ai/code/artifact/abc-1'), [OWNER]), undefined);
+    assert.equal(askProblem(known(`Needs you: approve? ${SITE_PAGE}`), [OWNER]), undefined);
     assert.equal(askProblem(known('Evidence: the run passed.'.repeat(40)), [OWNER]), undefined);
     assert.equal(askProblem({ text: `Evidence for ${UNKNOWN}`, known: false, opensUnknown: false }, [OWNER]), undefined);
   });
 
   it('refuses an ask with no page link, or over the limit, saying which', () => {
-    assert.equal(askProblem(known('Needs you: approve?'), [OWNER]), 'this comment asks the owner (it opens with "Needs you:"), and it links no published page (https://claude.ai/artifact/… or https://claude.ai/code/artifact/…)');
+    assert.equal(askProblem(known('Needs you: approve?'), [OWNER]), 'this comment asks the owner (it opens with "Needs you:"), and it links no published page (https://pages.athya.fashion/…, https://claude.ai/artifact/… or https://claude.ai/code/artifact/…)');
     const long = `Proposal: ${PAGE} ${'x'.repeat(ASK_LIMIT)}`;
     assert.equal(askProblem(known(long), [OWNER]), `this comment asks the owner (it opens with "Proposal:"), and it runs ${[...long].length} characters, over ${ASK_LIMIT}`);
     assert.match(askProblem(known(`@example-owner ${'y'.repeat(ASK_LIMIT)}`), [OWNER]) ?? '', /names the owner, example-owner\), and it links no published page .* and runs 515 characters, over 500$/);

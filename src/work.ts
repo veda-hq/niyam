@@ -11,7 +11,7 @@ import { gate } from './handoff.ts';
 import { ownersAlone, whyNotCounted } from './edits.ts';
 import { batchAnswers } from './approvals.ts';
 import { approvalsOf } from './issue-types.ts';
-import { PAGE_LINK, askProblem } from './asks.ts';
+import { PAGE_FORMS, PAGE_LINK, askProblem } from './asks.ts';
 import { Pulls, type PullsOf, RETIRED_REFUSAL, refuseRetired } from './pr-autocreate.ts';
 import { errorDetail } from './error-detail.ts';
 import { closeIfDone } from './work-done.ts';
@@ -1265,7 +1265,7 @@ export async function propose(sys: Sys, io: Output, numbers: readonly number[], 
     return 0;
   }
   if (page !== undefined && !PAGE_ONLY.test(page)) {
-    return report(io, 'propose', [`--page takes the link of a published page (https://claude.ai/artifact/… or https://claude.ai/code/artifact/…), not "${page}"`]);
+    return report(io, 'propose', [`--page takes the link of a published page (${PAGE_FORMS}), not "${page}"`]);
   }
   const token = sessionToken(sys);
   if (!token) return report(io, 'propose', ['this session has no token; run niyam doctor']);

@@ -11,8 +11,10 @@ import { GITHUB_WEB } from './host.ts';
 export const NEEDS_OWNER = 'needs-owner';
 /** The longest comment that may ask the owner, in characters: the question, the page link and how to answer. */
 export const ASK_LIMIT = 500;
-/** A published page: a claude.ai artifact, as a session publishes it. */
-export const PAGE_LINK = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[\w-]+/;
+/** A published page: one on the owner's own site, or a claude.ai artifact. */
+export const PAGE_LINK = /https:\/\/(?:pages\.athya\.fashion|claude\.ai\/(?:code\/)?artifact)\/[\w-]+/;
+/** What such a link looks like, for the refusals. */
+export const PAGE_FORMS = 'https://pages.athya.fashion/…, https://claude.ai/artifact/… or https://claude.ai/code/artifact/…';
 /** The hourly sweep's cron, which the client's workflow and the shared one both name. */
 export { HOURLY } from './features.ts';
 
@@ -60,7 +62,7 @@ export function askProblem(body: Text, owners: readonly string[]): string | unde
     return `this comment asks the owner (${why}), and the guard cannot measure it, since part of it only the shell knows (a variable or a command substitution)`;
   }
   const length = [...body.text.trim()].length;
-  const missing = PAGE_LINK.test(body.text) ? [] : ['links no published page (https://claude.ai/artifact/… or https://claude.ai/code/artifact/…)'];
+  const missing = PAGE_LINK.test(body.text) ? [] : [`links no published page (${PAGE_FORMS})`];
   const long = length > ASK_LIMIT ? [`runs ${length} characters, over ${ASK_LIMIT}`] : [];
   const problems = [...missing, ...long];
   return problems.length === 0 ? undefined : `this comment asks the owner (${why}), and it ${problems.join(' and ')}`;
