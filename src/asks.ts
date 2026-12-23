@@ -11,8 +11,8 @@ import { GITHUB_WEB } from './host.ts';
 export const NEEDS_OWNER = 'needs-owner';
 /** The longest comment that may ask the owner, in characters: the question, the page link and how to answer. */
 export const ASK_LIMIT = 500;
-/** A published page: one on the owner's own site, or a claude.ai artifact. */
-export const PAGE_LINK = /https:\/\/(?:pages\.athya\.fashion|claude\.ai\/(?:code\/)?artifact)\/[\w-]+/;
+/** A published page: one on the owner's own site, or a claude.ai artifact. An address that goes on below it is none. */
+export const PAGE_LINK = /https:\/\/(?:pages\.athya\.fashion|claude\.ai\/(?:code\/)?artifact)\/[\w-]+(?![\w/-])/;
 /** What such a link looks like, for the refusals. */
 export const PAGE_FORMS = 'https://pages.athya.fashion/…, https://claude.ai/artifact/… or https://claude.ai/code/artifact/…';
 /** The hourly sweep's cron, which the client's workflow and the shared one both name. */

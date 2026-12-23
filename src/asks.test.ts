@@ -36,7 +36,7 @@ describe('the ask rule', () => {
     assert.equal(PAGE_LINK.exec(`see ${PAGE}.`)?.[0], PAGE);
     assert.equal(PAGE_LINK.exec('see https://claude.ai/code/artifact/abc-1 now')?.[0], 'https://claude.ai/code/artifact/abc-1');
     assert.equal(PAGE_LINK.exec(`see ${SITE_PAGE}, please`)?.[0], SITE_PAGE);
-    for (const other of ['https://pages.athya.fashion/', 'http://pages.athya.fashion/abc', 'https://pages-athya.fashion/abc', 'https://athya.fashion/abc']) {
+    for (const other of ['https://pages.athya.fashion/', 'https://pages.athya.fashion/a/b', 'https://claude.ai/artifact/abc/edit', 'http://pages.athya.fashion/abc', 'https://pages-athya.fashion/abc', 'https://athya.fashion/abc']) {
       assert.equal(PAGE_LINK.exec(other), null, other);
     }
   });
