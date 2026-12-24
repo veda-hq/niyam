@@ -9,6 +9,19 @@ import type { HttpResult, Sys } from './types.ts';
 export const FEATURES = ['identity', 'pr-identity', 'board', 'work-rules', 'figma', 'decisions', 'review'] as const;
 export type Feature = (typeof FEATURES)[number];
 
+/**
+ * The feature the shared Guard belongs to (#810): Guard holds a change until
+ * an approved slice names it, and `work-rules` is the one feature it reads,
+ * to know whether the repository has slices (`workRulesIn`, scripts/guard.mjs).
+ * Only a repository that turns it on gets the Guard's caller.
+ */
+export const GUARD_FEATURE: Feature = 'work-rules';
+
+/** Whether `features` run a shared check, so the repository needs the workflow that calls them: any does but identity. */
+export function needsWorkflow(features: readonly Feature[]): boolean {
+  return features.some((feature) => feature !== 'identity');
+}
+
 /** A Figma file key, as FIGMA_LIBRARY and the older `figma.library` hold it. */
 export const FIGMA_FILE_KEY = /^[A-Za-z0-9]+$/;
 
@@ -47,9 +60,14 @@ export function renamedLines(raw: unknown, file: string = SETTINGS_PATH): string
   );
 }
 
+/** The features the settings at `root` turn on; throws where it cannot read them. */
+export function featuresAt(sys: Sys, root: string): Feature[] {
+  return featuresIn(JSON.parse(sys.read(`${root}/${SETTINGS_PATH}`)));
+}
+
 /** Whether the settings at `root` turn `feature` on. */
 export function isOn(sys: Sys, root: string, feature: Feature): boolean {
-  return featuresIn(JSON.parse(sys.read(`${root}/${SETTINGS_PATH}`))).includes(feature);
+  return featuresAt(sys, root).includes(feature);
 }
 
 /**

@@ -308,9 +308,11 @@ left behind (`▲`, saying whether it still holds a token; see Owner steps), and
 the board on, the organisation's issue types (see Issue types), and, in every
 onboarded repository, that GitHub deletes a merged pull request's branch
 (`delete_branch_on_merge`: `✗` when off, naming the repository's settings
-page for the owner, since turning it on takes an admin; #557) and the shared Guard's caller (`✗` when it is missing or not
-as `onboard` writes it at `niyam.yml`'s release, or, with identity alone and so
-no `niyam.yml`, at any release; see The shared Guard). It shows them grouped as
+page for the owner, since turning it on takes an admin; #557), and, where the settings turn
+`work-rules` on, the shared Guard's caller (`✗` when it is missing or not
+as `onboard` writes it at `niyam.yml`'s release; with `work-rules` off none is
+missing, and one still there is `▲`, since `onboard` no longer moves its pin;
+see The shared Guard). It shows them grouped as
 This Mac, GitHub and This repo, one line each: `✓` fine, `▲` worth fixing,
 `✗` broken. Each problem line ends with its fix:
 
@@ -471,7 +473,7 @@ on any platform without a token store, `niyam env` prints the lock alone.
    weekly run, the only one that writes to issues. Each job carries a
    `name:` (`niyam`, `niyam-weekly`, …), so its checks read
    `niyam / Work rules`. With identity alone `onboard` writes no `niyam.yml`.
-   Whatever the features, it also writes `.github/workflows/niyam-guard.yml`,
+   With `work-rules` on, it also writes `.github/workflows/niyam-guard.yml`,
    the shared Guard's caller (see The shared Guard below): run by
    `pull_request_target` on pull requests to the default branch, read-only,
    its one job `niyam-guard` only calling
@@ -482,12 +484,13 @@ on any platform without a token store, `niyam env` prints the lock alone.
    `onboard` rewrites a caller it wrote, even one edited by hand, so long as
    its header is still `onboard`'s. Where the repo has a `niyam-guard.yml`
    that `onboard` did not write, it refuses, naming the file, and changes
-   nothing. In a
+   nothing. With `work-rules` off it leaves a file of that name alone. In a
    public repository "By hand:" adds one step, once: allow
    `pull_request_target` for the caller under Settings → Actions → Policies,
    since from 2026-12-02 GitHub blocks it there without such a policy. It writes
    `.github/niyam/cloud-setup.sh`, which installs the CLI in Claude
-   cloud sessions at the version the workflow pins, and writes it again on
+   cloud sessions at the version the workflow pins, or with no workflow at
+   its own, and writes it again on
    every run (see Claude cloud sessions below); a cloud session with no
    niyam runs it from the SessionStart hook, so there is nothing to paste,
    and the first time, the plan lists the one connection of claude.ai's
@@ -598,6 +601,12 @@ on any platform without a token store, `niyam env` prints the lock alone.
    decide whether that review is required. An existing `.claude/settings.json`
    keeps its layout: `onboard` adds only its entries, and replaces the hook
    entries an older release wrote where they stand.
+
+   **A `SessionStart` hook in your own words.** `onboard` knows its hook by
+   what it runs, `niyam session-start`, in either file, so you may change a
+   message it prints: the hook then stays as you wrote it, the plan says so,
+   and no second one is added. Such a hook does not get a later release's
+   changes to it, so take it out and run `onboard` for those.
 
    **Under sarathi.** A project that runs its hooks through sarathi, as veda
    does, keeps one settings entry per event, sarathi's, and lists the
@@ -1539,7 +1548,8 @@ alone; later, `niyam onboard --add board` turns one more on and sets
 it up. Settings with no `features` key keep every feature on, as before;
 `"features": []` means identity alone. The shared checks,
 the weekly job, `reviews-due` and the pre-push hook each pass, saying so, when
-their feature is off; `onboard` writes the workflow only once a check needs it. `project` names the board's
+their feature is off; `onboard` writes the workflow only once a check needs it, and the shared Guard's caller only with
+`work-rules` on, the feature the Guard belongs to. `doctor` counts neither as missing where its feature is off. `project` names the board's
 Project (by default `<repo> work`). `schedule` sets when the weekly job runs,
 as a five-field cron in UTC (by default `"17 6 * * 1"`, Mondays at 06:17);
 `onboard` refuses one that is not a cron, or that is `41 * * * *`, the hourly needs-owner sweep's, and writes it into the workflow, so
@@ -1697,7 +1707,9 @@ password or SSH. Use the launcher line above, as the hooks `onboard` writes do:
 the app's hooks may have no node on their `PATH`. `niyam doctor`,
 run in the client repo, warns under "This repo" about each hook in `.claude/settings.json` or
 `.claude/settings.local.json`, and each handler in `.claude/sarathi.json`, whose command, or the repo script it runs,
-calls `gh` or git's remote commands outside `as-agent`. A script that
+calls `gh` or git's remote commands outside `as-agent`. A hook that runs
+`niyam session-start` in your own words is read without the messages it
+prints, which may say not to run `gh`. A script that
 imports a Python module tracked in the repo whose code runs `as-agent` (a
 helper wrapping each `gh` call) counts as routed through it; the hook's
 command is still judged. So does a script that builds its gh in the
@@ -1845,7 +1857,8 @@ cloud sessions. So when `CLAUDE_CODE_REMOTE=true` and the hook finds no
 niyam CLI, it runs the clone's `.github/niyam/cloud-setup.sh` (from
 `CLAUDE_PROJECT_DIR`, else the working folder), then `session-start` as
 usual, and says in one line that it installed niyam. `onboard` writes that
-file in its pull request at the version `.github/workflows/niyam.yml` pins,
+file in its pull request at the version `.github/workflows/niyam.yml` pins
+(at its own release where identity alone is on, so there is no `niyam.yml`),
 and writes it again on every run, so the pin bump that upgrades the checks
 upgrades cloud sessions too. The file unpacks Node and the CLI under
 `/opt/niyam`, each once it matches the sha256 the file pins (Node's from
@@ -2276,7 +2289,8 @@ subtest, as in `context.test('a', run)`, it counts when removed, and when added
 makes up only for one like it (#777).
 
 A repository whose `.github/niyam.json` turns `work-rules` off has no Work
-items, so no slice to name a change: the shared Guard judges no slice there,
+items, so no slice to name a change, and `onboard` writes it no caller. Where
+one is still there, the shared Guard judges no slice,
 and its log lists each change it would have asked one to name. It still
 refuses what no slice passes: a job added under the name of a check the
 ruleset requires, a job that could report `niyam-guard / judge` but is not
@@ -2316,7 +2330,8 @@ from a workflow run by `pull_request_target` alone, whose one job,
 niyam's `main`, never a branch or a commit sha), read-only, with no inputs or secrets; its
 check is `niyam-guard / judge`. The default branch is the repository's own,
 whatever its name. `niyam onboard` writes that caller,
-`.github/workflows/niyam-guard.yml`, in every repository it onboards,
+`.github/workflows/niyam-guard.yml`, in every repository whose settings turn
+`work-rules` on, the one feature Guard reads (#810),
 on pull requests to its default branch and at the release `niyam.yml` pins,
 and moves its pin with the rest on every run; `niyam doctor` marks it under
 "This repo", ✗ when it is missing or differs from what `onboard` writes in

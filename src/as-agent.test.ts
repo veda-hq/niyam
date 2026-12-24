@@ -284,6 +284,16 @@ describe('hooksHittingLock', () => {
     assert.deepEqual(hooksHittingLock(sys), []);
   });
 
+  it("reads a session-start hook in a repository's own words without its messages, and still names a call in it (#810)", () => {
+    const changed = HOOK_COMMAND.replace('run niyam onboard, which writes it.', 'restore that file from main, where git keeps it.');
+    assert.notEqual(changed, HOOK_COMMAND);
+    assert.deepEqual(hooksHittingLock(withHooks({ SessionStart: [changed] })), []);
+    const calls = `gh pr list; ${changed}`;
+    assert.deepEqual(hooksHittingLock(withHooks({ SessionStart: [calls] })), [`.claude/settings.json SessionStart hook ${JSON.stringify(calls)}`]);
+    const says = 'echo "do not run gh here"';
+    assert.deepEqual(hooksHittingLock(withHooks({ SessionStart: [says] })), [`.claude/settings.json SessionStart hook ${JSON.stringify(says)}`], 'any other hook is read whole');
+  });
+
   it('names the client hooks that reach GitHub outside as-agent, by command or by the script they run', () => {
     const sys = withHooks(
       {

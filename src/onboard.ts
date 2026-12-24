@@ -30,7 +30,7 @@ import { type OwnerToken, asOwner, isOrganisation, ownerScopes, signInOnce } fro
 import { appendToArray, removeElements, replaceValues, setMember } from './jsonedit.ts';
 import { HOURLY } from './asks.ts';
 import { routineTrace } from './reviews.ts';
-import { DEFAULT_SCHEDULE, type Feature, FEATURES, FIGMA_FILE_KEY, NEEDS_ISSUE_TYPES, featuresIn, parseFeatures, renamedLines, scheduleIn } from './features.ts';
+import { DEFAULT_SCHEDULE, type Feature, FEATURES, FIGMA_FILE_KEY, GUARD_FEATURE, NEEDS_ISSUE_TYPES, featuresIn, needsWorkflow, parseFeatures, renamedLines, scheduleIn } from './features.ts';
 import {
   type Change,
   CLOUD_SETUP_PATH,
@@ -47,6 +47,7 @@ import {
 import { SIGNING_KEY_VAR, cloudRepoScript, cloudScriptVersion, releaseSha256 } from './cloud.ts';
 import { GUARD_CALLER_PATH, RUNNER_LINE, callerAt, callerIsOnboards, callerPins, callerDetail, callerUpdate, callerWhat, policySteps } from './guard-caller.ts';
 import { skipQueueDraftEdit } from './queue-draft.ts';
+import { runsSessionStart } from './session-hook.ts';
 import { CLOUD_KEY_TITLE, cloudKeyRefusal, listedKeys, makeCloudKey, pasteLines } from './cloud-key.ts';
 import { newKey, publicLine } from './sshsig.ts';
 import { detail } from './doc-numbers.ts';
@@ -1240,11 +1241,16 @@ export interface SarathiEdit {
  * out of the settings, so sarathi's is the event's one entry there. sarathi's
  * own entry gets at least the handler's timeout, as `sarathi check` asks.
  * `sarathi` is said only when that file changes.
+ *
+ * A SessionStart hook in either file that runs `niyam session-start` in words
+ * no release wrote is niyam's too, changed by the repository (#810): it stays
+ * where and as it is, but for its time under sarathi, and none is added
+ * beside it. `kept` names its file, for the plan.
  */
 export function claudeSettings(
   before: string | undefined,
   sarathiBefore?: string,
-): { text: string; changes: string[]; labels: string[]; denied?: string[]; sarathi?: SarathiEdit } {
+): { text: string; changes: string[]; labels: string[]; denied?: string[]; kept?: string; sarathi?: SarathiEdit } {
   let text = before ?? '{}\n';
   const changes: string[] = [];
   // The same, in a word or two each, for the plan.
@@ -1269,6 +1275,7 @@ export function claudeSettings(
   }
   let handlersChanged: 'added' | 'updated' | undefined;
   let handlersTimed = false;
+  let kept: string | undefined;
   // Each hook by its event, its command, the commands older releases wrote, and what it is, said after "the".
   const hooks: ['SessionStart' | 'PreToolUse', string, readonly unknown[], string, Record<string, unknown>][] = [
     ['SessionStart', HOOK_COMMAND, OLDER_HOOK_COMMANDS, 'SessionStart hook that runs niyam session-start', {}],
@@ -1277,6 +1284,9 @@ export function claudeSettings(
   for (const [event, command, older, name, extra] of hooks) {
     const handler = SARATHI_HANDLERS[event];
     const runner = sarathiRunner(first, event);
+    // The guard hook has no such reading: a changed one may refuse less, and this release's beside it only reads.
+    const changed = ({ command: found }: { command?: unknown }): boolean =>
+      event === 'SessionStart' && typeof found === 'string' && found !== command && !older.includes(found) && runsSessionStart(found);
     if (sarathi !== undefined && runner !== undefined && matcherCovers(runner.matcher, handler.matcher)) {
       const edit = sarathi;
       try {
@@ -1286,15 +1296,23 @@ export function claudeSettings(
           edit.text = swapped.text;
           edit.changes.push(`replace the older ${name} with this release's`);
           handlersChanged = 'updated';
-        } else if (!handlersOf(JSON.parse(edit.text) as object, event).some((entry) => entry.command === command)) {
-          edit.text = appendToArray(edit.text, ['hooks'], event, handler);
-          edit.changes.push(`add the ${name}, as a handler sarathi runs`);
-          handlersChanged ??= 'added';
+        } else {
+          const handlers = handlersOf(JSON.parse(edit.text) as object, event);
+          if (handlers.some(changed)) kept = SARATHI_PATH;
+          else if (hooksOf(first, event).some(changed)) {
+            // It runs from the settings, beside sarathi's entry: moving it is the repository's to do.
+            kept = HOOKS_PATH;
+            continue;
+          } else if (!handlers.some((entry) => entry.command === command)) {
+            edit.text = appendToArray(edit.text, ['hooks'], event, handler);
+            edit.changes.push(`add the ${name}, as a handler sarathi runs`);
+            handlersChanged ??= 'added';
+          }
         }
         // A handler moved there by hand may have sarathi's 60 s, too short for session-start's installs.
         const wanted = handler.timeout;
         for (const [at, entry] of handlersOf(JSON.parse(edit.text) as object, event).entries()) {
-          if (wanted === undefined || entry.command !== command || (typeof entry.timeout === 'number' && entry.timeout >= wanted)) continue;
+          if (wanted === undefined || (entry.command !== command && !changed(entry)) || (typeof entry.timeout === 'number' && entry.timeout >= wanted)) continue;
           edit.text = setMember(edit.text, ['hooks', event, String(at)], 'timeout', wanted);
           edit.changes.push(`give the ${name} ${wanted} s, as long as Claude Code gives it in the settings`);
           handlersTimed = true;
@@ -1336,6 +1354,8 @@ export function claudeSettings(
         text = swapped.text;
         changes.push(`replace the older ${name} with this release's`);
         hooksChanged = 'updated';
+      } else if (hooksOf(first, event).some(changed)) {
+        kept = HOOKS_PATH;
       } else if (!hooksOf(parsed(), event).some((hook) => hook.command === command)) {
         text = appendToArray(text, ['hooks'], event, { ...extra, hooks: [{ type: 'command', command }] });
         changes.push(`add the ${name}`);
@@ -1394,7 +1414,7 @@ export function claudeSettings(
   } catch (error) {
     throw new Error(`${HOOKS_PATH}: ${(error as Error).message}`);
   }
-  const said = denied.length > 0 ? { denied } : {};
+  const said = { ...(denied.length > 0 ? { denied } : {}), ...(kept === undefined ? {} : { kept }) };
   if (sarathi !== undefined && sarathi.changes.length > 0) {
     if (handlersChanged) sarathi.labels.push(`hooks ${handlersChanged}`);
     if (handlersTimed) sarathi.labels.push('timeout');
@@ -1796,11 +1816,12 @@ export async function onboard(sys: Sys, io: Output, args: readonly string[] = []
     change(SETTINGS_PATH, `${JSON.stringify({ owner, agent, features }, null, 2)}\n`, `owner ${owner} approves, agent ${agent} builds, with ${features.join(', ')} on`);
   }
   const on = (feature: Feature): boolean => features.includes(feature);
-  const workflowNeeded = on('pr-identity') || on('board') || on('work-rules') || on('figma') || on('decisions') || on('review');
-  // The shared Guard's caller (#470), in every repository whatever its features (#485). onboard's own, edited by
-  // hand or not, is written again; a file of that name onboard did not write is the repository's own: refused
-  // before any plan, so nothing changes.
-  const callerBefore = fileAt(GUARD_CALLER_PATH);
+  const workflowNeeded = needsWorkflow(features);
+  // The shared Guard's caller (#470), only where the settings turn the Guard's feature on (#810): with it off, a file
+  // of that name is left as it is, whoever wrote it. onboard's own, edited by hand or not, is written again; one
+  // onboard did not write is the repository's own: refused before any plan, so nothing changes.
+  const callerNeeded = on(GUARD_FEATURE);
+  const callerBefore = callerNeeded ? fileAt(GUARD_CALLER_PATH) : undefined;
   // No file reads as the word undefined, which is no caller.
   const callerHad = await callerAt(String(callerBefore));
   if (callerBefore !== undefined && !(await callerIsOnboards(callerBefore))) {
@@ -1812,6 +1833,7 @@ export async function onboard(sys: Sys, io: Output, args: readonly string[] = []
   // Worked out before the plan, so a file onboard cannot edit is refused before any question.
   const claude = claudeSettings(existing, fileAt(SARATHI_PATH));
   warnings.push(...(claude.denied ?? []));
+  if (claude.kept !== undefined) warnings.push(`SessionStart hook in ${claude.kept} kept as this repository changed it`);
   if (claude.changes.length > 0) {
     pull.push({ label: 'settings.json', detail: existing === undefined ? 'new' : claude.labels.join(', ') });
     change(HOOKS_PATH, claude.text, claude.changes.join('; '));
@@ -1941,7 +1963,7 @@ export async function onboard(sys: Sys, io: Output, args: readonly string[] = []
   };
   const callerUpdated = planned === undefined ? undefined : callerUpdate(callerBefore, callerHad, planned, version);
   const callerPlan = callerUpdated === undefined ? (callerBefore === undefined ? `new, the shared Guard at v${version}` : 'write or update') : callerUpdated.kind === 'same' ? undefined : callerDetail(callerUpdated, version);
-  if (callerPlan !== undefined) pull.push({ label: 'guard caller', detail: callerPlan });
+  if (callerNeeded && callerPlan !== undefined) pull.push({ label: 'guard caller', detail: callerPlan });
 
   if (on('board')) {
     github.push({ label: 'board', detail: 'set up or check' });
@@ -2027,7 +2049,7 @@ export async function onboard(sys: Sys, io: Output, args: readonly string[] = []
   const released = await releaseSha256(sys, version, token);
   if ('problem' in released) warnings.push(`${CLOUD_SETUP_PATH} left as it is: ${released.problem}`);
   else {
-    const text = cloudRepoScript(version, released.sha256);
+    const text = cloudRepoScript(version, released.sha256, workflowNeeded);
     if (text !== cloudBefore) {
       // No file reads as the word undefined, which names no release.
       const from = cloudScriptVersion(String(cloudBefore));
@@ -2106,9 +2128,9 @@ export async function onboard(sys: Sys, io: Output, args: readonly string[] = []
       // The access step before this one, where the agent could not push, stops the run unless it now can.
       const pushing = reach as Extract<Access, { kind: 'push' }>;
       if (workflowNeeded) workflowFor(pushing.branch);
-      callerFor(pushing.branch);
+      if (callerNeeded) callerFor(pushing.branch);
       // From 2026-12-02 GitHub runs pull_request_target in a public repository only where a policy allows it.
-      if (pushing.public) {
+      if (callerNeeded && pushing.public) {
         const policy = policySteps(slug);
         byHand.push(policy.byHand);
         later.push(policy.later);

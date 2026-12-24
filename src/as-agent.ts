@@ -15,6 +15,7 @@ import { cloudToken } from './cloud.ts';
 import { recordedAgent, reachesGitHub, refusal } from './guard.ts';
 import { GUARD_COMMAND, HOOK_COMMAND, OLDER_GUARD_COMMANDS, OLDER_HOOK_COMMANDS } from './onboard.ts';
 import { SARATHI_PATH } from './onboard-pull.ts';
+import { runsSessionStart, withoutMessages } from './session-hook.ts';
 import { tokenStore, unsupported } from './token-store.ts';
 import type { Output, Sys } from './types.ts';
 
@@ -146,7 +147,9 @@ const OWN_COMMANDS = new Set([HOOK_COMMAND, GUARD_COMMAND, ...OLDER_HOOK_COMMAND
  * through it (`routedByHelper`). A script that sets its positional
  * parameters to `as-agent` running gh and runs `"$@"` is taken as routed,
  * its plain `set -- gh` being the cloud's (`withoutRoutedSetGh`); read as
- * text, so which `"$@"` runs which is not followed. Outside a cloud session,
+ * text, so which `"$@"` runs which is not followed. A hook that runs
+ * `niyam session-start` in a repository's own words is read without its
+ * messages, which tell a locked-out session not to run gh (#810). Outside a cloud session,
  * a script is read only up to a top-level line that exits there
  * (`CLOUD_ONLY`), before either form is looked for.
  */
@@ -162,7 +165,8 @@ export function hooksHittingLock(sys: Sys): string[] {
     // A routed script's own text is not judged; the command that runs it still is, and then names the hook.
     const judgedScript = script && !routedByHelper(sys, root, script.text) ? script : undefined;
     // The command, then the script it runs when that is judged, each read on its own up to a cloud-only line off the cloud.
-    const texts = (judgedScript ? [command, judgedScript.text] : [command]).map(withoutComments);
+    const said = runsSessionStart(command) ? withoutMessages(command) : command;
+    const texts = (judgedScript ? [said, judgedScript.text] : [said]).map(withoutComments);
     const judged = (cloud ? texts : texts.map(beforeCloudOnly)).join('\n');
     if (reachesGitHub(withoutAsAgent(withoutRoutedSetGh(judged)))) found.push(`${file} ${event} ${kind} ${judgedScript ? judgedScript.path : JSON.stringify(command)}`);
   }

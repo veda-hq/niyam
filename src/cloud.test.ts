@@ -204,6 +204,14 @@ describe('cloudRepoScript', () => {
     assert.equal(spawnSync('bash', ['-n', '-c', script]).status, 0, 'bash reads it');
   });
 
+  it('names no workflow where the repository has none to pin its release, and is the same script (#810)', () => {
+    const alone = cloudRepoScript('9.8.7', SHA, false);
+    assert.equal(alone.split('\n')[2], '# niyam onboard writes this file at its own release, and writes it again on every run.');
+    assert.ok(!alone.includes('niyam.yml'));
+    const rest = (text: string): string[] => text.split('\n').filter((_, at) => at !== 2);
+    assert.deepEqual(rest(alone), rest(script));
+  });
+
   it('is, word for word, the script onboard writes', () => {
     assert.equal(
       script,

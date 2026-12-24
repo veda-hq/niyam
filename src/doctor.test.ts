@@ -17,7 +17,7 @@ import { SESSION_0610, SESSION_069 } from './older-texts.test.ts';
 const SESSION = `${HOME}/.config/niyam/examplebot/session.sh`;
 const LAUNCHER = launcherPath(HOME);
 
-/** `sys` with the shared Guard's caller, which onboard writes in every repository it onboards (#485). */
+/** `sys` with the shared Guard's caller, which onboard writes where work rules are on, as with no `features` listed (#810). */
 function onboarded(sys: FakeSys): FakeSys {
   sys.files.set(`/repo/${GUARD_CALLER_PATH}`, guardCaller('main', '0.7.3'));
   return sys;
@@ -558,7 +558,7 @@ describe('doctor', () => {
 
     it('warns about open issues here with no type, but the Approvals issue the settings name', async () => {
       const sys = typed(healthy(), MODEL);
-      sys.files.set(`${ROOT}/.github/niyam.json`, JSON.stringify({ owner: 'example-owner', agent: AGENT, features: ['identity', 'board'], approvals: 3 }));
+      sys.files.set(`${ROOT}/.github/niyam.json`, JSON.stringify({ owner: 'example-owner', agent: AGENT, features: ['identity', 'board', 'work-rules'], approvals: 3 }));
       const row = (number: number) => ({ number, url: `https://api.github.com/repos/example-org/example-app/issues/${number}`, type: null });
       sys.route('GET', '/repos/example-org/example-app/issues?type=none&state=open&per_page=100&page=1', { status: 200, json: [row(3), row(4), row(5)] });
       const { code, out } = await check(sys);
@@ -1269,14 +1269,50 @@ describe('doctor in a Claude cloud session', () => {
       }
     });
 
-    it('checks the caller whatever the features, its shape alone where the repo has no workflow, and none outside an onboarded repo (#485)', async () => {
-      const off = cloud();
-      off.files.set(`${ROOT}/.github/niyam.json`, JSON.stringify({ owner: 'example-owner', agent: AGENT, features: ['identity', 'pr-identity'] }));
-      const { code, out } = await check(off);
+    /** The repo's settings, listing `features`. */
+    const listing = (...features: string[]): string => JSON.stringify({ owner: 'example-owner', agent: AGENT, features });
+
+    it('misses the caller only where the settings turn work-rules on, and says of one left behind that onboard no longer keeps it (#810)', async () => {
+      const on = cloud();
+      on.files.set(`${ROOT}/.github/niyam.json`, listing('identity', 'work-rules'));
+      assert.ok((await check(on)).out.includes(`✓  ${GUARD_CALLER_PATH} calls the shared Guard at v${v}, as ${WORKFLOW_PATH} pins`));
+      on.files.delete(CALLER);
+      assert.deepEqual(marked((await check(on)).out, '✗'), [`✗  ${GUARD_CALLER_PATH} missing, so the shared Guard does not run here${fix}`]);
+      for (const features of [['identity'], ['identity', 'pr-identity', 'board', 'figma', 'decisions', 'review']]) {
+        const off = cloud();
+        off.files.set(`${ROOT}/.github/niyam.json`, listing(...features));
+        const left = await check(off);
+        assert.equal(left.code, 0, left.out.join('\n'));
+        assert.deepEqual(marked(left.out, '▲'), [
+          `▲  ${GUARD_CALLER_PATH} is here with work-rules off in .github/niyam.json, so onboard does not keep its release → delete it, or niyam onboard --add work-rules`,
+        ]);
+        off.files.delete(CALLER);
+        const { code, out } = await check(off);
+        assert.equal(code, 0, out.join('\n'));
+        assert.ok(!out.some((line) => line.includes(GUARD_CALLER_PATH)), out.join('\n'));
+      }
+    });
+
+    it('misses nothing in a repository with identity alone, which has no workflow, no caller and a handler in its own words (#810)', async () => {
+      const sys = cloud();
+      sys.files.set(`${ROOT}/.github/niyam.json`, listing('identity'));
+      sys.files.delete(WORKFLOW);
+      sys.files.delete(CALLER);
+      const changed = HOOK_COMMAND.replace('run niyam onboard, which writes it.', 'restore that file from main, where git keeps it.');
+      sys.files.set(`${ROOT}/.claude/sarathi.json`, JSON.stringify({ hooks: { SessionStart: [{ command: changed, timeout: 600 }] } }));
+      const { code, out } = await check(sys);
       assert.equal(code, 0, out.join('\n'));
-      assert.ok(out.includes(`✓  ${GUARD_CALLER_PATH} calls the shared Guard at v${v}, as ${WORKFLOW_PATH} pins`), out.join('\n'));
-      off.files.delete(CALLER);
-      assert.deepEqual(marked((await check(off)).out, '✗'), [`✗  ${GUARD_CALLER_PATH} missing, so the shared Guard does not run here → niyam onboard again`]);
+      assert.ok(out.includes(`✓  ${CLOUD_SETUP_PATH} installs ${v}`), out.join('\n'));
+      assert.equal(out.at(-1), '└  All good', out.join('\n'));
+      // A workflow left behind pins nothing onboard keeps, so the setup file is not held to it.
+      sys.files.set(WORKFLOW, workflow('main', '0.0.1', false));
+      assert.equal((await check(sys)).out.at(-1), '└  All good');
+      // The setup file is every repository's, so one missing is still said.
+      sys.files.delete(CLOUD_FILE);
+      assert.equal(marked((await check(sys)).out, '✗').length, 1);
+    });
+
+    it("checks the caller's shape alone where the repo has no workflow, and none outside an onboarded repo", async () => {
       const bare = cloud();
       bare.files.delete(WORKFLOW);
       bare.files.set(CALLER, guardCaller('trunk', '0.0.1'));
@@ -1289,7 +1325,7 @@ describe('doctor in a Claude cloud session', () => {
       assert.ok(!(await check(none)).out.some((line) => line.includes(GUARD_CALLER_PATH)), 'a repo onboard never ran in has no caller to check');
       const unread = cloud();
       unread.files.set(`${ROOT}/.github/niyam.json`, '{');
-      // No feature decides it now, so settings doctor cannot read still have the caller checked.
+      // Settings doctor cannot read turn nothing off.
       assert.ok((await check(unread)).out.includes(`✓  ${GUARD_CALLER_PATH} calls the shared Guard at v${v}, as ${WORKFLOW_PATH} pins`), 'settings doctor cannot read still have the caller checked');
     });
 

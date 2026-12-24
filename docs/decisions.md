@@ -2975,3 +2975,34 @@
     the second.
   - `write:packages` counts as having it: GitHub lists a token with every
     scope as the wider one alone (the header shown in cli/cli#7800).
+- **2026-12-24 — Decision: the shared Guard belongs to `work-rules`, and
+  onboard knows its SessionStart hook by what it runs (slice #810, under
+  #809).** On 23 December onboard 0.8.13 wrote the Guard's caller back into
+  athya_mono, which lists `identity` alone and had removed it, and added a
+  second SessionStart handler beside its own, one sentence of which athya_mono
+  had changed (athya-hq/athya_mono#5142). Alok approved both fixes on
+  athya-hq/athya_mono#5143. This supersedes the 2026-11-19 decision that every
+  onboarded repository gets the Guard (#485).
+  - The feature is `work-rules` (`GUARD_FEATURE`): it is the one feature
+    `scripts/guard.mjs` reads (`workRulesIn`), and what the caller was first
+    written for (#470). `onboard` plans the caller, asks for its policy in a
+    public repository, and refuses a file of that name it did not write, only
+    with `work-rules` on. The three repositories that run the Guard on this
+    day, niyam, veda and athya-rules, list it.
+  - Cost: a repository with `pr-identity` and no `work-rules` no longer gets
+    the refusals that need no slice. None is onboarded so today.
+  - With `work-rules` off, a caller already there is left as it is, as an old
+    `niyam.yml` is with identity alone: deleting it would hold every pull
+    request where a ruleset requires its check. `doctor` marks it `▲`, since
+    its pin no longer moves.
+  - `doctor` in a cloud session no longer misses `niyam.yml` with identity
+    alone, and the cloud setup file's header then names no workflow.
+    Settings `doctor` cannot read turn nothing off.
+  - A SessionStart hook in either file that runs `niyam session-start`
+    (`runsSessionStart`: outside quoted prose, by name, path or a variable set
+    to either) and is no release's text is the repository's version of
+    niyam's: kept word for word, none added, and the plan says so. Under
+    sarathi it still gets the 600 s. Rejected: writing this release's text
+    over it, which would undo the repository's sentence at every onboard.
+  - The guard hook is not read so: a changed one may refuse less, and this
+    release's beside it only reads local state.

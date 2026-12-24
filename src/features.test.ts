@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { decisionsWeekly } from './decisions.ts';
 import { prDesign } from './design.ts';
 import { AGENT, FakeSys, ROOT, capture } from './fake.test.ts';
-import { DEFAULT_SCHEDULE, FEATURES, FIGMA_FILE_KEY, NEEDS_ISSUE_TYPES, PERSONAL_REPO, featuresIn, isOn, isPersonal, notAdoptedLine, offLine, parseFeatures, renamedLines, scheduleIn } from './features.ts';
+import { DEFAULT_SCHEDULE, FEATURES, FIGMA_FILE_KEY, GUARD_FEATURE, NEEDS_ISSUE_TYPES, PERSONAL_REPO, featuresIn, isOn, isPersonal, needsWorkflow, notAdoptedLine, offLine, parseFeatures, renamedLines, scheduleIn } from './features.ts';
 import { prIdentity } from './identity.ts';
 import { reviewsDue } from './reviews.ts';
 import { prePush, prWorkRules, propose } from './work.ts';
@@ -19,6 +20,17 @@ describe('features', () => {
   it('reads a list, always with identity, in a fixed order', () => {
     assert.deepEqual(featuresIn({ features: ['review', 'board'] }), ['identity', 'board', 'review']);
     assert.deepEqual(parseFeatures(''), ['identity']);
+  });
+
+  it("names the Guard's feature as the one scripts/guard.mjs reads", () => {
+    const source = readFileSync(new URL('../scripts/guard.mjs', import.meta.url), 'utf8');
+    const read = /export function workRulesIn\(text\) \{[\s\S]*?return features\.some\(\(one\) => one\.trim\(\) === '([^']+)'\);\n\}/.exec(source);
+    assert.equal(read?.[1], GUARD_FEATURE);
+  });
+
+  it('needs the workflow for every feature but identity', () => {
+    assert.equal(needsWorkflow(['identity']), false);
+    for (const feature of FEATURES.filter((one) => one !== 'identity')) assert.equal(needsWorkflow(['identity', feature]), true, feature);
   });
 
   it('refuses features that are not a list of names', () => {

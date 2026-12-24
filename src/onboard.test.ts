@@ -133,6 +133,8 @@ const CLOUD = `${ROOT}/${CLOUD_SETUP_PATH}`;
 /** The same under its name before P-56, which releases up to 0.6.10 wrote alike, and onboard deletes since P-57. */
 const OLD_CLOUD = `${ROOT}/${LEFTOVER_CLOUD_SETUP_PATH}`;
 const CLOUD_FILE = cloudRepoScript(packageVersion(), RELEASE_SHA256);
+/** The same where identity alone is on, so no workflow pins a release (#810). */
+const CLOUD_ALONE = cloudRepoScript(packageVersion(), RELEASE_SHA256, false);
 /** The shared Guard's caller (#470), as this release writes it for a default branch of main. */
 const CALLER = `${ROOT}/${GUARD_CALLER_PATH}`;
 const CALLER_FILE = guardCaller('main', packageVersion());
@@ -593,13 +595,11 @@ describe('onboard', () => {
     });
   });
 
-  it('keeps the cloud setup file at the pin, asking for the Setup script paste only the first time', async () => {
+  it('keeps the cloud setup file at the pin, asking for the Setup script paste only the first time, and says it follows no workflow where there is none', async () => {
     const settled = (sys: FakeSys): void => {
       sys.files.set(SETTINGS, JSON.stringify({ owner: 'example-owner', agent: AGENT, features: ['identity'] }));
       sys.files.set(HOOKS, JSON.stringify(CLAUDE));
       sys.files.set(PRE_PUSH, PRE_PUSH_HOOK);
-      // The shared Guard's caller, which onboard writes whatever the features (#485).
-      sys.files.set(CALLER, guardCaller('main', packageVersion()));
     };
     const older = fresh();
     settled(older);
@@ -610,13 +610,13 @@ describe('onboard', () => {
     assert.deepEqual(planned(upgraded.out, 'Claude cloud — by hand, once'), [], 'onboarded before: nothing by hand');
     assert.deepEqual(byHand(upgraded.out), []);
     assert.match(opened(older)?.body ?? '', /\n- test commit Verified as ExampleBot:\n(?: {2}- .*\n)+\n\nMerge it to finish onboarding;/, 'nothing left by hand: no list of it');
-    assert.equal(older.committed.get(CLOUD_SETUP_PATH), CLOUD_FILE);
+    assert.equal(older.committed.get(CLOUD_SETUP_PATH), CLOUD_ALONE);
 
     const edited = fresh();
     settled(edited);
-    edited.files.set(CLOUD, `${CLOUD_FILE}echo ours\n`);
+    edited.files.set(CLOUD, `${CLOUD_ALONE}echo ours\n`);
     assert.deepEqual(planned((await run(edited, [])).out, 'Pull request'), ['cloud-setup.sh: written again', 'auto-merge: when checks pass']);
-    assert.equal(edited.committed.get(CLOUD_SETUP_PATH), CLOUD_FILE);
+    assert.equal(edited.committed.get(CLOUD_SETUP_PATH), CLOUD_ALONE);
 
     const unreleased = fresh();
     settled(unreleased);
@@ -2039,6 +2039,57 @@ describe('onboard', () => {
       }
     });
 
+    describe('a SessionStart hook whose message the repository changed (#810)', () => {
+      /** athya_mono's handler: onboard's but for one sentence. */
+      const CHANGED = HOOK_COMMAND.replace('run niyam onboard, which writes it.', 'restore that file from main, where git keeps it.');
+      const listing = (...handlers: unknown[]): string => `${JSON.stringify({ hooks: { SessionStart: handlers, PreToolUse: [SARATHI_HANDLERS.PreToolUse] } }, null, 2)}\n`;
+      const settings = (hooks: object): string => JSON.stringify({ ...UNDER_SARATHI, hooks });
+      const entry = (command: string) => ({ hooks: [{ type: 'command', command }] });
+
+      it('is kept in sarathi.json as it is, none added beside it, wherever the settings stand', () => {
+        assert.notEqual(CHANGED, HOOK_COMMAND);
+        const before = JSON.stringify(UNDER_SARATHI);
+        assert.deepEqual(claudeSettings(before, listing({ command: CHANGED, timeout: 600 }, { command: 'echo reap' })), { text: before, changes: [], labels: [], kept: SARATHI_PATH });
+        // This release's own in the settings would run beside it, so it goes, as beside this release's own handler.
+        const both = claudeSettings(settings({ ...UNDER_SARATHI.hooks, SessionStart: [runner('SessionStart', 600), SESSION_ENTRY] }), listing({ command: CHANGED, timeout: 600 }));
+        assert.deepEqual(JSON.parse(both.text), UNDER_SARATHI);
+        assert.deepEqual([both.kept, both.sarathi], [SARATHI_PATH, undefined]);
+      });
+
+      it("gets session-start's 600 s in sarathi.json where it has less, its words kept", () => {
+        const { sarathi, kept } = claudeSettings(JSON.stringify(UNDER_SARATHI), listing({ command: 'echo reap' }, { command: CHANGED }));
+        assert.equal(sarathi?.text, listing({ command: 'echo reap' }, { command: CHANGED, timeout: 600 }));
+        assert.deepEqual([sarathi?.labels, kept], [['timeout'], SARATHI_PATH]);
+      });
+
+      it('is kept in settings.json, with none added to either file, whether or not sarathi runs the event', () => {
+        const beside = settings({ ...UNDER_SARATHI.hooks, SessionStart: [runner('SessionStart', 120), entry(CHANGED)] });
+        assert.deepEqual(claudeSettings(beside, listing()), { text: beside, changes: [], labels: [], kept: HOOKS_PATH });
+        const alone = settings({ SessionStart: [entry(CHANGED)], PreToolUse: [GUARD_ENTRY] });
+        assert.deepEqual(claudeSettings(alone), { text: alone, changes: [], labels: [], kept: HOOKS_PATH });
+      });
+
+      it('is read for SessionStart alone: a changed guard hook may refuse less, so this release\'s goes beside it', () => {
+        const guard = `${GUARD_COMMAND} # ours`;
+        const { text, kept } = claudeSettings(settings({ SessionStart: [SESSION_ENTRY], PreToolUse: [{ matcher: 'Bash', ...entry(`niyam session-start; ${guard}`) }] }));
+        assert.deepEqual(JSON.parse(text).hooks.PreToolUse.at(-1), GUARD_ENTRY);
+        assert.equal(kept, undefined);
+      });
+
+      it("is named in the plan, which holds the cloud setup file alone in a repository like athya_mono", async () => {
+        const sys = fresh();
+        sys.files.set(SETTINGS, JSON.stringify({ owner: 'example-owner', agent: AGENT, features: ['identity'] }));
+        sys.files.set(HOOKS, JSON.stringify(UNDER_SARATHI));
+        sys.files.set(SARATHI, listing({ command: CHANGED, timeout: 600 }));
+        sys.files.set(PRE_PUSH, PRE_PUSH_HOOK);
+        sys.files.set(CLOUD, cloudRepoScript('0.5.2', 'cd'.repeat(32)));
+        const { code, out } = await run(sys, ['--dry-run']);
+        assert.equal(code, 0);
+        assert.deepEqual(planned(out, 'Pull request'), [`cloud-setup.sh: v0.5.2 → v${packageVersion()}`, 'auto-merge: when checks pass']);
+        assert.ok(out.includes(`│  ! SessionStart hook in ${SARATHI_PATH} kept as this repository changed it`), out.join('\n'));
+      });
+    });
+
     it("moves the guard under sarathi only where sarathi's matcher, as names or a regular expression, takes Bash", () => {
       const moved = (matcher: string): boolean => claudeSettings(JSON.stringify({ hooks: { PreToolUse: [runner('PreToolUse', 70, matcher)] } }), '{ "hooks": {} }').sarathi !== undefined;
       for (const [matcher, want] of [
@@ -2557,11 +2608,12 @@ describe('staged adoption', () => {
     const boardRequest = (r: { url: string; body?: unknown }): boolean =>
       (r.url.endsWith('/graphql') && !JSON.stringify(r.body).includes('enablePullRequestAutoMerge')) || r.url.includes('/labels') || r.url.includes('/issue-types');
     assert.ok(!sys.requests.some(boardRequest), 'no board');
-    assert.deepEqual(planned(out, 'Pull request'), ['niyam.json: new, 1 feature on', 'settings.json: new', `guard caller: new, the shared Guard at v${packageVersion()}`, `cloud-setup.sh: new, installs v${packageVersion()}`, 'auto-merge: when checks pass']);
+    assert.deepEqual(planned(out, 'Pull request'), ['niyam.json: new, 1 feature on', 'settings.json: new', `cloud-setup.sh: new, installs v${packageVersion()}`, 'auto-merge: when checks pass']);
     assert.deepEqual(planned(out, 'GitHub'), [], 'no board, and the agent can push');
     assert.deepEqual(planned(out, 'This Mac'), ['pre-push hook: new']);
     assert.ok(out.includes(`└  ${PULL_URL}  merges itself when checks pass`));
-    assert.deepEqual([...sys.committed.keys()], ['.github/niyam.json', '.claude/settings.json', CLOUD_SETUP_PATH, GUARD_CALLER_PATH]);
+    assert.deepEqual([...sys.committed.keys()], ['.github/niyam.json', '.claude/settings.json', CLOUD_SETUP_PATH]);
+    assert.equal(sys.committed.get(CLOUD_SETUP_PATH), CLOUD_ALONE);
     assert.deepEqual(byHand(out), ['Once per claude.ai account: sign in at https://claude.ai/code and connect GitHub as ExampleBot (or change it at https://claude.ai/customize/connectors); skip it if done.']);
     assert.deepEqual(sys.chosen, ['Go ahead?']);
   });
@@ -2584,7 +2636,7 @@ describe('staged adoption', () => {
       project: 'Example work',
       note: 'kept',
     });
-    assert.deepEqual(planned(out, 'Pull request'), ['niyam.json: turn board on', 'workflow: new', `guard caller: new, the shared Guard at v${packageVersion()}`, `cloud-setup.sh: new, installs v${packageVersion()}`, 'auto-merge: when checks pass']);
+    assert.deepEqual(planned(out, 'Pull request'), ['niyam.json: turn board on', 'workflow: new', `cloud-setup.sh: new, installs v${packageVersion()}`, 'auto-merge: when checks pass']);
     assert.ok(planned(out, 'GitHub — signed in as example-owner').includes('board: set up or check'));
     // The board's Needs you labels and the type of each new issue come from the workflow's asks job; its In Progress move, from the board app's secrets.
     assert.equal(repo(sys).get(WORKFLOW), workflow('main', packageVersion(), false, undefined, undefined, true));
@@ -2600,7 +2652,7 @@ describe('staged adoption', () => {
     const pair = await actionsKey(sys);
     const { code, out, err } = await run(sys);
     assert.deepEqual([code, err], [0, []]);
-    assert.deepEqual(planned(out, 'Pull request'), ['niyam.json: design → figma, figma key out', 'workflow: new', `guard caller: new, the shared Guard at v${packageVersion()}`, `cloud-setup.sh: new, installs v${packageVersion()}`, 'auto-merge: when checks pass']);
+    assert.deepEqual(planned(out, 'Pull request'), ['niyam.json: design → figma, figma key out', 'workflow: new', `cloud-setup.sh: new, installs v${packageVersion()}`, 'auto-merge: when checks pass']);
     assert.deepEqual(planned(out, 'GitHub — one sign-in as example-owner'), ['FIGMA_LIBRARY secret']);
     assert.match(
       opened(sys)?.body ?? '',
@@ -3173,7 +3225,7 @@ describe("onboard's pull request", () => {
     await actionsKey(sys);
     const { code, out } = await run(sys, ['--add', 'board']);
     assert.equal(code, 0);
-    assert.deepEqual([...sys.committed.keys()], ['.github/niyam.json', WORKFLOW_PATH, GUARD_CALLER_PATH]);
+    assert.deepEqual([...sys.committed.keys()], ['.github/niyam.json', WORKFLOW_PATH]);
     const { body } = sys.requests.find((r) => r.method === 'POST' && r.url.endsWith('/pulls'))?.body as { body: string };
     assert.match(body, /^- `\.github\/niyam\.json`: take out "figma" .*; turn board on$/m);
     assert.ok(planned(out, 'Pull request').includes('niyam.json: figma key out, turn board on'), out.join('\n'));
@@ -3508,7 +3560,7 @@ describe('workflowUpdate', () => {
     sys.files.set(SETTINGS, JSON.stringify({ owner: 'example-owner', agent: AGENT, features: ['identity', 'board'] }));
     sys.files.set(HOOKS, JSON.stringify(CLAUDE));
     sys.files.set(PRE_PUSH, PRE_PUSH_HOOK);
-    sys.files.set(CLOUD, CLOUD_FILE);
+    sys.files.set(CLOUD, CLOUD_FILE).set(CALLER, CALLER_FILE);
     sys.files.set(WORKFLOW, workflow('main', packageVersion(), false));
     const on = await run(sys);
     assert.equal(on.out[0], `◆  niyam onboard   v${packageVersion()}`, 'a workflow at this release moves from none');
@@ -3981,19 +4033,37 @@ describe("the shared Guard's caller (#470)", () => {
     }
   });
 
-  it('writes the caller whatever the features, work rules off or identity alone, and refuses one it did not write (#485)', async () => {
-    for (const features of ['identity,pr-identity', 'identity']) {
-      const sys = fresh();
-      const { code, out } = await run(sys, ['example-owner', AGENT, '--features', features]);
-      assert.equal(code, 0, out.join('\n'));
-      assert.ok(planned(out, 'Pull request').includes(`guard caller: new, the shared Guard at v${packageVersion()}`), out.join('\n'));
-      assert.equal(sys.committed.get(GUARD_CALLER_PATH), CALLER_FILE, features);
-      const own = fresh();
-      own.files.set(CALLER, 'on: push\n');
-      const refused = await run(own, ['example-owner', AGENT, '--features', features]);
-      assert.equal(refused.code, 1, features);
-      assert.equal(repo(own).get(CALLER), 'on: push\n');
+  it('writes the caller only where the settings turn work-rules on, the feature the Guard belongs to (#810)', async () => {
+    const on = fresh();
+    const { code, out } = await run(on, ['example-owner', AGENT, '--features', 'identity,work-rules']);
+    assert.equal(code, 0, out.join('\n'));
+    assert.ok(planned(out, 'Pull request').includes(`guard caller: new, the shared Guard at v${packageVersion()}`), out.join('\n'));
+    assert.equal(on.committed.get(GUARD_CALLER_PATH), CALLER_FILE);
+    for (const features of ['identity,pr-identity,board,figma,decisions,review', 'identity']) {
+      // None there, one an older release wrote, and one of the repository's own: each is left as it is.
+      for (const before of [undefined, guardCaller('main', '0.5.2'), 'on: push\n']) {
+        const off = fresh();
+        if (before !== undefined) off.files.set(CALLER, before);
+        const left = await run(off, ['example-owner', AGENT, '--features', features]);
+        assert.equal(left.code, 0, left.err.join('\n'));
+        assert.ok(!planned(left.out, 'Pull request').some((item) => item.startsWith('guard caller')), left.out.join('\n'));
+        assert.equal(off.committed.has(GUARD_CALLER_PATH), false, features);
+        assert.equal(repo(off).get(CALLER), before);
+        assert.ok(!opened(off)?.body.includes(GUARD_CALLER_PATH), opened(off)?.body);
+      }
     }
+  });
+
+  it('writes the caller when the run turns work-rules on', async () => {
+    const sys = fresh();
+    sys.files.set(SETTINGS, JSON.stringify({ owner: 'example-owner', agent: AGENT, features: ['identity'] }));
+    sys.files.set(HOOKS, JSON.stringify(CLAUDE));
+    sys.files.set(CLOUD, CLOUD_ALONE);
+    const { code, out } = await run(sys, ['--add', 'work-rules']);
+    assert.equal(code, 0, out.join('\n'));
+    assert.deepEqual([...sys.committed.keys()].sort(), [CLOUD_SETUP_PATH, '.github/niyam.json', GUARD_CALLER_PATH, WORKFLOW_PATH].sort());
+    assert.equal(sys.committed.get(GUARD_CALLER_PATH), CALLER_FILE);
+    assert.equal(sys.committed.get(CLOUD_SETUP_PATH), CLOUD_FILE, 'which now follows the workflow, and says so');
   });
 
   it('asks a public repository, and only a public one, to allow pull_request_target for the caller', async () => {
@@ -4016,10 +4086,11 @@ describe("the shared Guard's caller (#470)", () => {
     const { out } = await run(closed);
     assert.ok(!out.join('\n').includes('pull_request_target'), out.join('\n'));
     assert.ok(!opened(closed)?.body.includes('pull_request_target'), opened(closed)?.body);
-    // With work rules off the caller is still written, so the step is still asked for (#485).
+    // With work rules off no caller is written, so there is nothing to allow (#810).
     const off = fresh();
     off.route('GET', REPO, { status: 200, json: { ...repoJson(), private: false } });
-    assert.ok(byHand((await run(off, ['example-owner', AGENT, '--features', 'identity,pr-identity'])).out).includes(step));
+    assert.ok(!(await run(off, ['example-owner', AGENT, '--features', 'identity,pr-identity'])).out.join('\n').includes('pull_request_target'));
+    assert.ok(!opened(off)?.body.includes('pull_request_target'), opened(off)?.body);
   });
 
   it('works out the caller once the agent can push, when the default branch is not known before', async () => {

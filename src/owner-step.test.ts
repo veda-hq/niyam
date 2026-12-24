@@ -1501,8 +1501,8 @@ describe("owner-step required-checks, the shared Guard's check (#471)", () => {
       [{ [judged('veda-hq/niyam')]: ran(run('failure')) }, /niyam-guard \/ judge did not pass on veda-hq\/niyam#8, the last pull request merged into main \(failure\)/],
       [{ [judged('veda-hq/niyam')]: ran(run('success', LOOKALIKE)) }, /niyam-guard \/ judge on veda-hq\/niyam#8 was reported by Lookalike, not GitHub Actions; Guard runs/],
       [{ [judged('veda-hq/niyam')]: ran(run('success'), run('success', LOOKALIKE)) }, /more than one app reported niyam-guard \/ judge on veda-hq\/niyam#8/],
-      [{ [callerAt('veda-hq/niyam')]: encoded(`${CALLER}    with:\n      extra: yes\n`) }, /\.github\/workflows\/niyam-guard\.yml on the default branch is not the shared Guard's caller as onboard writes it → rename or delete a \.github\/workflows\/niyam-guard\.yml onboard did not write, then niyam onboard there/],
-      [{ [callerAt('veda-hq/niyam')]: encoded(guardCaller('main', '0.6.5')) }, /\.github\/workflows\/niyam-guard\.yml calls the shared Guard at v0\.6\.5, but \.github\/workflows\/niyam\.yml pins v0\.6\.6 → niyam onboard there, merge its pull request, then run this again/],
+      [{ [callerAt('veda-hq/niyam')]: encoded(`${CALLER}    with:\n      extra: yes\n`) }, /\.github\/workflows\/niyam-guard\.yml on the default branch is not the shared Guard's caller as onboard writes it → rename or delete a \.github\/workflows\/niyam-guard\.yml onboard did not write, then niyam onboard --add work-rules there/],
+      [{ [callerAt('veda-hq/niyam')]: encoded(guardCaller('main', '0.6.5')) }, /\.github\/workflows\/niyam-guard\.yml calls the shared Guard at v0\.6\.5, but \.github\/workflows\/niyam\.yml pins v0\.6\.6 → niyam onboard --add work-rules there, merge its pull request, then run this again/],
       [{ [callerAt('veda-hq/niyam')]: encoded(guardCaller('trunk', '0.6.6')) }, /runs on pull requests into trunk, not the default branch main/],
       [{ 'GET repos/veda-hq/niyam/contents/.github/workflows/niyam.yml': encoded('jobs: {}\n') }, /\.github\/workflows\/niyam\.yml on the default branch pins no release/],
       [{ 'GET repos/veda-hq/niyam/contents/.github/workflows/niyam.yml': encoded(WORKFLOW.replace('niyam-ref: v0.6.6', 'niyam-ref: v0.6.7')) }, /pins more than one release/],
@@ -1562,8 +1562,16 @@ describe("owner-step required-checks, the shared Guard's check (#471)", () => {
     const none = setUp('veda-hq/niyam', [checks('niyam / PR identity')], { [callerAt('veda-hq/niyam')]: { status: 404, json: { message: 'Not Found' } }, [judged('veda-hq/niyam')]: ran(run('success', LOOKALIKE)) });
     const second = capture();
     assert.equal(await ownerStep(none.sys, second.io, step('veda-hq/niyam', JUDGE)), 1);
-    assert.match(second.out.join('\n'), /✗ not requiring niyam-guard \/ judge: veda-hq\/niyam has no \.github\/workflows\/niyam-guard\.yml on its default branch, so nothing runs it → niyam onboard there, merge its pull request, then run this again/);
+    assert.match(second.out.join('\n'), /✗ not requiring niyam-guard \/ judge: veda-hq\/niyam has no \.github\/workflows\/niyam-guard\.yml on its default branch, so nothing runs it → niyam onboard --add work-rules there, merge its pull request, then run this again/, 'onboard writes it only with work-rules on (#810)');
     assert.ok(!wrote(none));
+
+    const listed = setUp('veda-hq/niyam', [checks('niyam / PR identity')], {
+      [callerAt('veda-hq/niyam')]: { status: 404, json: { message: 'Not Found' } },
+      'GET repos/veda-hq/niyam/contents/.github/niyam.json': encoded(JSON.stringify({ owner: OWNER, agent: 'ExampleBot', features: ['pr-identity', 'work-rules'] })),
+    });
+    const on = capture();
+    assert.equal(await ownerStep(listed.sys, on.io, step('veda-hq/niyam', JUDGE)), 1);
+    assert.match(on.out.join('\n'), /so nothing runs it → niyam onboard there, merge its pull request, then run this again/);
 
     const asked = setUp('veda-hq/niyam', [checks('niyam / PR identity')]);
     const third = capture();
