@@ -54,6 +54,7 @@ describe('withoutMessages', () => {
     assert.equal(withoutMessages('"$cli" run \'one\' "" "two words" \'three words here\''), "$cli run one  '' ''");
     assert.equal(withoutMessages('echo "as $(gh api user)"'), 'echo as $(gh api user)');
     assert.equal(withoutMessages('echo "a \\" gh b" next'), "echo '' next", 'an escaped quote ends nothing');
+    assert.equal(withoutMessages('echo "a\\ gh" next'), "echo '' next", 'nor does an escaped space');
     assert.equal(withoutMessages("echo 'a \" b' \"c\""), "echo '' c", 'nor does the other kind');
   });
 });

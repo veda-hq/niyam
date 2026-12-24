@@ -299,8 +299,8 @@ function featuresHere(sys: Sys, root: string): Feature[] | undefined {
     return featuresAt(sys, root);
   } catch {
     // fail-open: settings doctor cannot read turn nothing off, so no check is dropped for them.
-    return undefined;
   }
+  return undefined;
 }
 
 /**
