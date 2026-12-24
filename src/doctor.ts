@@ -24,7 +24,7 @@ import {
 import { LOCKED, clientHooks, hooksHittingLock } from './as-agent.ts';
 import { FROM_SETUP, SIGNING_KEY_VAR, cloudLogin, cloudToken, fileFromSetup, ranFromSetup, repoReleases } from './cloud.ts';
 import { GITHUB_NOREPLY, GITHUB_WEB } from './host.ts';
-import { featuresIn, readRepo } from './features.ts';
+import { type Feature, GUARD_FEATURE, featuresAt, featuresIn, needsWorkflow, readRepo } from './features.ts';
 import { callerAt, callerIsOnboards, pushBranch } from './guard-caller.ts';
 import { typesDrift } from './issue-types.ts';
 import { type Finding, closing, findingLines, heading, painter, tilde } from './layout.ts';
@@ -290,9 +290,25 @@ async function repoFindings(sys: Sys): Promise<Finding[]> {
 }
 
 /**
+ * The features the settings at `root` turn on, which say what onboard writes
+ * there and so what may be missing (#810); undefined where doctor cannot read
+ * them, and then every check runs: onboard says what is wrong with them.
+ */
+function featuresHere(sys: Sys, root: string): Feature[] | undefined {
+  try {
+    return featuresAt(sys, root);
+  } catch {
+    // fail-open: settings doctor cannot read turn nothing off, so no check is dropped for them.
+  }
+  return undefined;
+}
+
+/**
  * Whether the shared Guard's caller is as onboard writes it, pinned with the
- * rest: checked in every onboarded repo, since onboard writes it in every one
- * (#485). Offline, so the caller's branch is checked against the one
+ * rest: checked in every onboarded repo whose settings turn the Guard's
+ * feature on, since onboard writes it there alone (#810). With it off, none
+ * is missing, and one still there is worth deleting: onboard no longer moves
+ * its pin. Offline, so the caller's branch is checked against the one
  * niyam.yml's pushes run on, which onboard keeps at the default branch; its
  * release against the one niyam.yml pins. A repo with no niyam.yml has
  * neither to check against, so only the caller's shape is checked there.
@@ -307,6 +323,10 @@ async function callerFindings(sys: Sys): Promise<Finding[]> {
     return [];
   }
   const file = `${root}/${GUARD_CALLER_PATH}`;
+  if (featuresHere(sys, root)?.includes(GUARD_FEATURE) === false) {
+    if (!sys.exists(file)) return [];
+    return [{ mark: '▲', text: `${GUARD_CALLER_PATH} is here with ${GUARD_FEATURE} off in ${SETTINGS_PATH}, so onboard does not keep its release`, fix: `delete it, or niyam onboard --add ${GUARD_FEATURE}` }];
+  }
   if (!sys.exists(file)) return [{ mark: '✗', text: `${GUARD_CALLER_PATH} missing, so the shared Guard does not run here`, fix: ONBOARD }];
   const workflowFile = `${root}/${WORKFLOW_PATH}`;
   let workflow: string | undefined;
@@ -436,6 +456,7 @@ const ONBOARD = 'niyam onboard again';
  * session file or launcher here, and GitHub reached through the session's
  * proxy as the account connected to claude.ai. In the session: the release
  * the repo's cloud setup file installs against the one its workflow pins,
+ * where its features need that workflow (#810),
  * the CLI running against that, and the mark the Setup snippet leaves when
  * it ran the file (as session-start's `cloudDrift` reads them, without
  * installing anything). On GitHub: the account the proxy acts as is one of
@@ -457,8 +478,11 @@ async function cloudDoctor(sys: Sys, io: Output, named?: string): Promise<number
   if (root !== undefined) {
     const { pinned, scripted, workflow, script } = repoReleases(sys, root);
     setupFile = script;
+    const features = featuresHere(sys, root);
     if (scripted === undefined) {
       session.push({ mark: '✗', text: `${script} missing, or not the file onboard writes, so a session without niyam cannot install it`, fix: ONBOARD });
+    } else if (features !== undefined && !needsWorkflow(features)) {
+      session.push({ mark: '✓', text: `${script} installs ${scripted}` });
     } else if (pinned === undefined) {
       session.push({ mark: '▲', text: `${workflow} is missing or pins no one version, so ${script} is not checked against it`, fix: ONBOARD });
     } else if (pinned !== scripted) {

@@ -1,5 +1,5 @@
 import { SETTINGS_PATH, sameLogin } from './agent.ts';
-import { type Feature, featuresIn } from './features.ts';
+import { type Feature, GUARD_FEATURE, featuresIn } from './features.ts';
 import { CALLER_CHECK, GUARD_CALLER_PATH, callerAt, policySteps } from './guard-caller.ts';
 import { GITHUB_HOST, GITHUB_WEB } from './host.ts';
 import { ISSUE_TYPES } from './issue-types.ts';
@@ -327,8 +327,8 @@ function fileIn(gh: Gh, repo: string, path: string): string | undefined {
   return Buffer.from(content, 'base64').toString('utf8');
 }
 
-/** The checks the repository's settings, the file loadSettings reads on its default branch, turn on. */
-function wantedChecks(gh: Gh, repo: string): { file: string; checks: string[] } {
+/** The features the repository's settings, the file loadSettings reads on its default branch, turn on, and their checks. */
+function wantedChecks(gh: Gh, repo: string): { file: string; checks: string[]; features: Feature[] } {
   const file = SETTINGS_PATH;
   const text = fileIn(gh, repo, file);
   if (text === undefined) throw new Error(`${repo} has no ${SETTINGS_PATH} on its default branch, so its checks are not known; run ${CLI} onboard there first`);
@@ -338,7 +338,8 @@ function wantedChecks(gh: Gh, repo: string): { file: string; checks: string[] } 
   } catch {
     throw new Error(`${repo}'s ${file} is not JSON`);
   }
-  return { file, checks: featuresIn(settings).flatMap((feature) => FEATURE_CHECKS[feature] ?? []) };
+  const features = featuresIn(settings);
+  return { file, checks: features.flatMap((feature) => FEATURE_CHECKS[feature] ?? []), features };
 }
 
 /** The repository's workflow, WORKFLOW_PATH, on its default branch, or undefined when it has none. */
@@ -467,10 +468,12 @@ type SharedGuard = { note: string } | { skipped: Finding } | undefined;
  * Another app reporting that name proves nothing: it is the spoof the
  * shared Guard is there to stop. `asked`: the owner named the check, so a
  * repository with no caller is a ✗, not silence. `what`: how a ✗ starts.
+ * `on`: the settings turn the Guard's feature on, without which onboard
+ * writes no caller, so its fix turns that on first (#810).
  */
-async function sharedGuard(gh: Gh, repo: string, asked: boolean, what: string): Promise<SharedGuard> {
+async function sharedGuard(gh: Gh, repo: string, asked: boolean, what: string, on: boolean): Promise<SharedGuard> {
   const not = (why: string, fix: string): SharedGuard => ({ skipped: { mark: '✗', text: `${what}: ${why}`, fix } });
-  const onboard = `${CLI} onboard there, merge its pull request, then run this again`;
+  const onboard = `${CLI} onboard ${on ? '' : `--add ${GUARD_FEATURE} `}there, merge its pull request, then run this again`;
   const text = fileIn(gh, repo, GUARD_CALLER_PATH);
   if (text === undefined) return asked ? not(`${repo} has no ${GUARD_CALLER_PATH} on its default branch, so nothing runs it`, onboard) : undefined;
   const at = await callerAt(text.replaceAll('\r\n', '\n'));
@@ -520,7 +523,7 @@ async function requiredChecks(gh: Gh, { repo, ruleset, checks: named }: Extract<
   const contexts = (rules: Rule[]): string[] => statusChecks(rules)?.map((check) => check.context) ?? [];
   const others = (rules: Rule[]): string => JSON.stringify(rules.filter((rule) => rule.type !== 'required_status_checks'));
   const before = read();
-  const { file, checks: turnedOn } = wantedChecks(gh, repo);
+  const { file, checks: turnedOn, features } = wantedChecks(gh, repo);
   const required = contexts(before.rules);
   // A check required under its name before P-53 never reports, so it holds every pull request: it goes, and the
   // niyam check of the same job takes its place where the workflow runs that job.
@@ -539,7 +542,7 @@ async function requiredChecks(gh: Gh, { repo, ruleset, checks: named }: Extract<
   const from = looseBefore?.integration_id === undefined ? 'any app' : `app ${looseBefore.integration_id}`;
   const sound = had.includes(CALLER_CHECK) && looseBefore === undefined;
   const what = looseBefore ? `leaving ${CALLER_CHECK} required from ${from}, not bound to GitHub Actions` : sound ? `keeping ${OWN_GUARD}, not ${CALLER_CHECK} in its place` : `not requiring ${CALLER_CHECK}`;
-  const guard = !sound || (own && required.includes(OWN_GUARD)) ? await sharedGuard(gh, repo, named.includes(CALLER_CHECK) || looseBefore !== undefined, what) : undefined;
+  const guard = !sound || (own && required.includes(OWN_GUARD)) ? await sharedGuard(gh, repo, named.includes(CALLER_CHECK) || looseBefore !== undefined, what, features.includes(GUARD_FEATURE)) : undefined;
   const guardRuns = guard !== undefined && 'note' in guard;
   const guardRebind = guardRuns && looseBefore !== undefined;
   // In niyam's ruleset its own Guard check goes, the shared one in its place, once that has passed (#472).

@@ -225,8 +225,9 @@ export async function releaseSha256(sys: Sys, version: string, token: string): P
 
 /**
  * The repo's cloud setup file, CLOUD_SETUP_PATH, which onboard writes at
- * the version the workflow pins and rewrites on every run: Node and that
- * release of the CLI, unpacked under CLOUD_DIR as root, and a `niyam` on
+ * the version the workflow pins and rewrites on every run, or at its own
+ * release where the repository has no workflow (`pinned` false, #810), as the
+ * header says: Node and that release of the CLI, unpacked under CLOUD_DIR as root, and a `niyam` on
  * PATH that runs one with the other, leaving the image's own Node alone. Each download is checked against the sha256 pinned here
  * before it is unpacked; a Node already unpacked at this version is kept,
  * so a session that runs it again fetches the CLI alone. The SessionStart
@@ -234,11 +235,11 @@ export async function releaseSha256(sys: Sys, version: string, token: string): P
  * the environment's snapshot holds another release, and the Setup snippet,
  * where it is pasted, before a session starts.
  */
-export function cloudRepoScript(version: string, sha256: string): string {
+export function cloudRepoScript(version: string, sha256: string, pinned = true): string {
   return [
     '#!/bin/bash',
     `# niyam ${version} for Claude cloud sessions: Node ${CLOUD_NODE} and the CLI, as niyam on PATH.`,
-    `# niyam onboard writes this file at the version ${WORKFLOW_PATH} pins, and writes it again on every run.`,
+    `# niyam onboard writes this file at ${pinned ? `the version ${WORKFLOW_PATH} pins` : 'its own release'}, and writes it again on every run.`,
     "# The SessionStart hook runs it when a session has no niyam, session-start when it has another release,",
     "# and the Setup script when it holds what niyam cloud-setup prints. Change it by running onboard, not by hand.",
     'set -euo pipefail',

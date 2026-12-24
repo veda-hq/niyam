@@ -284,6 +284,21 @@ describe('hooksHittingLock', () => {
     assert.deepEqual(hooksHittingLock(sys), []);
   });
 
+  it("reads a session-start hook in a repository's own words without its messages, and still names a call in it (#810)", () => {
+    const changed = HOOK_COMMAND.replace('run niyam onboard, which writes it.', 'restore that file from main, where git keeps it.');
+    assert.notEqual(changed, HOOK_COMMAND);
+    assert.deepEqual(hooksHittingLock(withHooks({ SessionStart: [changed] })), []);
+    for (const calls of [`gh pr list; ${changed}`, `bash -c 'gh pr view'; ${changed}`, `echo "$(gh api user)"; ${changed}`]) {
+      assert.deepEqual(hooksHittingLock(withHooks({ SessionStart: [calls] })), [`.claude/settings.json SessionStart hook ${JSON.stringify(calls)}`]);
+    }
+    // The script it runs is still read.
+    const scripted = `.claude/hooks/pr.sh && ${changed}`;
+    assert.deepEqual(hooksHittingLock(withHooks({ SessionStart: [scripted] }, { '.claude/hooks/pr.sh': '#!/bin/sh\ngh pr view\n' })), ['.claude/settings.json SessionStart hook .claude/hooks/pr.sh']);
+    assert.deepEqual(hooksHittingLock(withHooks({ SessionStart: [scripted] }, { '.claude/hooks/pr.sh': '#!/bin/sh\ntrue\n' })), []);
+    const says = 'echo "do not run gh here"';
+    assert.deepEqual(hooksHittingLock(withHooks({ SessionStart: [says] })), [`.claude/settings.json SessionStart hook ${JSON.stringify(says)}`], 'any other hook is read whole');
+  });
+
   it('names the client hooks that reach GitHub outside as-agent, by command or by the script they run', () => {
     const sys = withHooks(
       {
