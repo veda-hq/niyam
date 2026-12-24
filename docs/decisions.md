@@ -2999,8 +2999,9 @@
     alone, and the cloud setup file's header then names no workflow.
     Settings `doctor` cannot read turn nothing off.
   - A SessionStart hook in either file that runs `niyam session-start`
-    (`runsSessionStart`: outside quoted prose, by name, path or a variable set
-    to either) and is no release's text is the repository's version of
+    (`runsSessionStart`: by name, path or a variable set to either, read as a
+    shell would by `src/shell.ts`, so one that only prints it does not count)
+    and is no release's text is the repository's version of
     niyam's: kept word for word, none added, and the plan says so. Under
     sarathi it still gets the 600 s. Rejected: writing this release's text
     over it, which would undo the repository's sentence at every onboard.
