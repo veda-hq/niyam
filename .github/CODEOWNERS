@@ -1,16 +1,26 @@
-# Who owns these files (#604). This file records ownership and holds no
-# merge: `main`'s ruleset does not require review from Code Owners, so GitHub
-# only requests Alok's review on a pull request that touches one of these
-# paths, and nothing waits for it. Guard holds each path instead (the
-# `.github/` floor, and "guard": ["scripts/*.mjs"] in .github/niyam.json;
-# #578): a change to one passes `niyam-guard / judge` only when its approved
-# slice names the file under **Guards:**, unless Guard exempts it as a
-# mechanical pin move: Dependabot's sha bumps, or an onboard's version moves
-# to a niyam release.
-/.github/workflows/shared-guard.yml @AlokBansal8
-/scripts/guard.mjs @AlokBansal8
-/scripts/guard.test.mjs @AlokBansal8
-# What Guard and PR identity both read of Mergify's merge-queue draft (#524).
-/scripts/merge-queue.mjs @AlokBansal8
-/scripts/merge-queue.test.mjs @AlokBansal8
+# The few files where an agent could take for itself what is the owner's alone:
+# to change what makes a release, to loosen what holds Claude's sessions, or to
+# merge without Cubic's review. A pull request that changes one needs the
+# owner's approval; any other file needs none. GitHub enforces this only while
+# `main`'s ruleset requires review from Code Owners.
+#
+# Keep it short: every line is a wait for the owner. Add one only for those
+# three reasons.
 /.github/CODEOWNERS @AlokBansal8
+
+# What makes a release: it tags the merge of a version bump and publishes it,
+# with the release app's key and npm's trust in this file's name.
+/.github/workflows/release.yml @AlokBansal8
+
+# What Claude's sessions may do, and the agent account's login.
+/.claude/settings.json @AlokBansal8
+/.claude/settings.local.json @AlokBansal8
+/.claude/sarathi.json @AlokBansal8
+/.claude/kavach.json @AlokBansal8
+/.claude/hooks/ @AlokBansal8
+/.github/niyam.json @AlokBansal8
+/.github/niyam/ @AlokBansal8
+
+# Which pull requests Cubic leaves out. The ruleset requires its check, and
+# this file says where that check passes with no review.
+/cubic.yaml @AlokBansal8

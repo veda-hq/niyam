@@ -2,13 +2,7 @@
   "owner": "AlokBansal8",
   "agent": "AthyaBot",
   "features": [
-    "identity",
-    "pr-identity",
-    "board",
-    "work-rules"
-  ],
-  "guard": [
-    "scripts/*.mjs"
+    "identity"
   ],
   "cloudSigningKeys": {
     "AthyaBot": [
