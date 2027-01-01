@@ -2350,11 +2350,11 @@ caller's shape as `onboard` writes it, and its pin to forward moves to a niyam
 release (#512). Any other change to the file, another job included, passes only
 when an approved slice names it, as for any workflow.
 
-In niyam's own repository nothing holds the Guard's files beyond CI, the
-mutation check and Cubic's review: a weakening of `scripts/guard.mjs` that
-merges judges other repositories' pull requests once it is released and their
-pins move to that release. `.github/CODEOWNERS` there names the few files a
-pull request changes only with the owner's approval.
+In niyam's own repository no approval holds the Guard's files, only the checks
+that every pull request there needs and Cubic's review: a weakening of
+`scripts/guard.mjs` that merges judges other repositories' pull requests once
+it is released and their pins move to that release. `.github/CODEOWNERS` there
+names the few files a pull request changes only with the owner's approval.
 
 ## License
 
