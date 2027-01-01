@@ -11,15 +11,6 @@
         "reason": "it prints niyam's version and writes nothing (niyam 0.6.14 audited)"
       },
       {
-        "pattern": "niyam propose [1-9][0-9]*(?: [1-9][0-9]*)*(?: --page(?: |=)https://claude\\.ai/(?:code/)?artifact/[A-Za-z0-9_-]+)?",
-        "env": {
-          "CLAUDECODE": [
-            "1"
-          ]
-        },
-        "reason": "it writes nothing locally (niyam 0.6.14 audited); it posts the owner ask and its label to GitHub"
-      },
-      {
         "pattern": "niyam review-thread PRRT_[A-Za-z0-9_-]+ --resolve",
         "env": {
           "CLAUDECODE": [
@@ -46,10 +37,9 @@
             "pathOptions": [
               "--body-file"
             ]
-          },
-          "state": {}
+          }
         },
-        "reason": "review-thread reads only the --body-file it is given and writes nothing locally (niyam 0.6.20 audited); it replies to, resolves or reacts on the thread on GitHub. state takes one slice and one --title, reads no path and writes nothing locally (niyam 0.7.20 audited); it files a State issue on GitHub and attaches it under the slice (#654)"
+        "reason": "review-thread reads only the --body-file it is given and writes nothing locally (niyam 0.6.20 audited); it replies to, resolves or reacts on the thread on GitHub"
       }
     ],
     "ownCheckout": {
