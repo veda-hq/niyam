@@ -23,6 +23,9 @@ A 404 (the account really is missing) or a 401 is not a flake and must not be re
 
 ## Guards for an onboard change
 
+This holds in a repository that runs the Guard. niyam's own stopped in January 2027 (#819),
+so its onboard pull requests need no slice here.
+
 Guard exempts an onboard pull request only when every line it changes moves a version, or the
 release tarball's sha256. When a slice makes onboard write anything else into a client's files,
 such as new lines in `.github/workflows/niyam.yml`, the exemption is gone for the whole pull

@@ -2199,13 +2199,15 @@ which fails the lint until `pnpm lint --prune-suppressions` drops it.
 
 ### Guard
 
-niyam runs the shared Guard (below) as every client does, through the caller
-`onboard` writes, `.github/workflows/niyam-guard.yml`, at the release
+niyam's own repository no longer runs the Guard or niyam's checks: its
+`.github/niyam.json` lists `identity` alone (#819). This section is for a
+repository that turns `work-rules` on. It runs the shared Guard (below) through
+the caller `onboard` writes, `.github/workflows/niyam-guard.yml`, at the release
 `niyam.yml` pins; its check is `niyam-guard / judge` (#472). It runs on
-`pull_request_target`, so GitHub runs `main`'s copy of the caller, never the
-pull request's, and the Guard it calls runs from that release: a fix to
-`scripts/guard.mjs` (tested in `scripts/guard.test.mjs`) holds niyam's own
-pull requests once it is released. It reads the pull request's changed files
+`pull_request_target`, so GitHub runs the default branch's copy of the caller,
+never the pull request's, and the Guard it calls runs from that release: a fix
+to `scripts/guard.mjs` (tested in `scripts/guard.test.mjs`) reaches a
+repository once it is released and the caller's pin moves to it. It reads the pull request's changed files
 from GitHub's API as data and never checks out its code. A change to a guard
 file passes only when the pull request's slice names it in a `**Guards:**`
 section, read as the slice stood at the owner's latest answer:
@@ -2274,7 +2276,7 @@ repository has, everything under `.github/`, `.githooks/` and `.husky/`,
 `lefthook.yml`, `.dvara.json`, `.dvara/records-baseline.json`,
 `.gitleaks.toml`, `.trufflehog-exclude` and the `scripts` of `package.json`,
 and the repository's own paths, named the same way as `"guard"` in the
-default branch's `.github/niyam.json` (niyam's: `scripts/*.mjs`). That list
+default branch's `.github/niyam.json` (such as `scripts/*.mjs`). That list
 only adds to the floor, and the settings are under `.github/`, so changing it
 is a guard change too. A test file needs naming too when a pull request
 deletes it, leaves it fewer `test(`/`it(` calls than the merge base, or adds
@@ -2340,30 +2342,19 @@ GitHub blocks `pull_request_target` in a public repository unless Settings,
 Actions, Policies allows it for that workflow, so `onboard` names that step
 there.
 
-Guard holds its own files, and `.github/CODEOWNERS` names their owner.
-`.github/workflows/shared-guard.yml` is a
-guard file as everything under `.github/` is, and `scripts/guard.mjs`,
-`scripts/guard.test.mjs` and the Mergify module it imports,
-`scripts/merge-queue.mjs` with `scripts/merge-queue.test.mjs` (#524), are
-guard files through `"guard": ["scripts/*.mjs"]` in `.github/niyam.json`. A
-pull request that changes one passes only when its approved slice names the
-file under `**Guards:**`, unless Guard exempts it as a mechanical pin move
-(Dependabot's sha bumps, an onboard's version moves to a niyam release); none
-waits for a person's review (#578). `.github/CODEOWNERS` names `@AlokBansal8`
-for these files and for itself, as a record of who owns them (#604). It holds
-no merge: "Require review from Code Owners" is off in the `main` ruleset, so
-GitHub only requests his review, and Guard holds the change. A pull request
-cannot weaken Guard for its own merge: `main`'s caller runs the niyam release
-it pins, never the
-pull request's copy. A weakening that does merge judges every later pull
-request once it is released and the caller's pin moves to that release, so
-Guard's tests and Cubic are what catch it. The caller,
-`.github/workflows/niyam-guard.yml`, passes on its approved slice like every
-other workflow. Whatever the slice names, Guard holds the job that can
-report `niyam-guard / judge` to the caller's shape as `onboard` writes it, and
-its pin to forward moves to a niyam release (#512). Any other change to the
-file, another job included, passes only when an approved slice names it, as
-for any workflow. So niyam's own onboard merges on its checks.
+A pull request cannot weaken Guard for its own merge: the default branch's
+caller runs the niyam release it pins, never the pull request's copy. The
+caller passes on its approved slice like every other workflow. Whatever the
+slice names, Guard holds the job that can report `niyam-guard / judge` to the
+caller's shape as `onboard` writes it, and its pin to forward moves to a niyam
+release (#512). Any other change to the file, another job included, passes only
+when an approved slice names it, as for any workflow.
+
+In niyam's own repository nothing holds the Guard's files beyond CI, the
+mutation check and Cubic's review: a weakening of `scripts/guard.mjs` that
+merges judges other repositories' pull requests once it is released and their
+pins move to that release. `.github/CODEOWNERS` there names the few files a
+pull request changes only with the owner's approval.
 
 ## License
 

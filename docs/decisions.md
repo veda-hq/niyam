@@ -3007,3 +3007,25 @@
     over it, which would undo the repository's sentence at every onboard.
   - The guard hook is not read so: a changed one may refuse less, and this
     release's beside it only reads local state.
+- **2027-01-01 — Decision: niyam's own repository keeps `identity` alone
+  (slice #819 of Work item #818).** The owner, 2026-12-25, of the approval
+  engine here: "Identity only". A change here needed the owner's label twice,
+  where it is planned and here.
+  - `.github/niyam.json` lists `identity`, `.github/workflows/niyam.yml` and
+    `niyam-guard.yml` are deleted, and `main`'s ruleset no longer requires
+    `niyam / PR identity`, `niyam / Work rules` and `niyam-guard / judge`. It
+    requires CI, the secret scans, the mutation check, `veda-checks / Checks`
+    and Cubic's review.
+  - The ruleset requires review from Code Owners, and a push cancels an
+    approval. `.github/CODEOWNERS` lists three kinds of file: what makes a
+    release, what Claude's sessions may do, and that Cubic's review is needed
+    to merge. This ends #578's "Guard alone holds its own files" and #604's
+    CODEOWNERS that holds no merge.
+  - The trade: nothing but CI, the mutation check and Cubic holds
+    `scripts/guard.mjs`, `shared-guard.yml`, `checks.yml`, the git hooks and
+    the other workflows. A weakened Guard reaches another repository only
+    through a release and that repository's own `onboard`.
+  - The commands, the shared workflows and their tests stay for the
+    repositories that call them; #794 removes what nobody calls.
+  - `niyam owner-step required-checks` only adds checks, so taking out those
+    of a feature that is off is by hand, in the repository's settings.
