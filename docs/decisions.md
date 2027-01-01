@@ -3025,9 +3025,9 @@
     CODEOWNERS that holds no merge.
   - The trade: no approval holds `scripts/guard.mjs`, `shared-guard.yml`,
     `checks.yml`, the git hooks and the other workflows any more, only the
-    required checks above, Cubic's review among them. A weakened Guard reaches
-    another repository only through a release and that repository's own
-    `onboard`.
+    required checks above, Cubic's review among them. A weakened Guard judges
+    another repository's pull requests only once it is released and that
+    repository's pin moves to the release, which its own `onboard` does.
   - The commands, the shared workflows and their tests stay for the
     repositories that call them; #794 removes what nobody calls.
   - `niyam owner-step required-checks` does not take out a check because its
