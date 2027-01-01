@@ -30,7 +30,6 @@ concurrency:
 jobs:
   lane:
     # A fixed name: GitHub appends each leg's matrix value, as "Lane (src)".
-    # Guard refuses a job name holding an expression.
     name: Lane
     runs-on: ubuntu-latest
     # A lane's files are mutated whole, and agnipariksha's timeout retries may

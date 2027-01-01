@@ -3007,3 +3007,30 @@
     over it, which would undo the repository's sentence at every onboard.
   - The guard hook is not read so: a changed one may refuse less, and this
     release's beside it only reads local state.
+- **2027-01-01 — Decision: niyam's own repository keeps `identity` alone
+  (slice #819 of Work item #818).** On 2026-12-25 the owner was asked what to
+  do with proposals, approvals and the Guard in this repository, and chose
+  "Identity only": they are switched off, and the agent's login stays. Until
+  then every change needed two `approved` labels from the owner: one on its
+  plan in the owner's private repository, and one on a Work item here.
+  - `.github/niyam.json` lists `identity`, `.github/workflows/niyam.yml` and
+    `niyam-guard.yml` are deleted, and `main`'s ruleset no longer requires
+    `niyam / PR identity`, `niyam / Work rules` and `niyam-guard / judge`. It
+    requires CI, the secret scans, the mutation check, `veda-checks / Checks`
+    and Cubic's review.
+  - The ruleset requires review from Code Owners, and a push cancels an
+    approval. `.github/CODEOWNERS` lists three kinds of file: what makes a
+    release, what Claude's sessions may do, and that Cubic's review is needed
+    to merge. This ends #578's "Guard alone holds its own files" and #604's
+    CODEOWNERS that holds no merge.
+  - The trade: no approval holds `scripts/guard.mjs`, `shared-guard.yml`,
+    `checks.yml`, the git hooks and the other workflows any more, only the
+    required checks above, Cubic's review among them. A weakened Guard judges
+    another repository's pull requests only once it is released and that
+    repository's pin moves to the release, which its own `onboard` does.
+  - The commands, the shared workflows and their tests stay for the
+    repositories that call them; #794 removes what nobody calls.
+  - `niyam owner-step required-checks` does not take out a check because its
+    feature is off: it drops or renames only old `process-rules / …` checks
+    and niyam's own `Guard`. So these three were taken out by hand, in the
+    repository's settings.
